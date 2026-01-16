@@ -1,0 +1,420 @@
+# Output Contract for Encounters Migration
+# This defines the absolute source of truth for the output structure
+# Output will be SQL INSERT statements for direct import to PostgreSQL
+
+output:
+  name: encounters_migration
+  description: Patient encounter/visit data migration (OP and IP)
+  output_format: sql
+  
+  # Primary Key Strategy
+  # ====================
+  # Target table: emr_encounter
+  # - Primary Key: id (mapped directly from source identifiers to preserve joins)
+  #   - OP Encounters: mapped from OP_REGNO
+  #   - IP Encounters: mapped from INREGNO
+  # - External ID: external_id (UUID, generated deterministically from source identifiers)
+  #   - OP Encounters: uuid.uuid5(uuid.NAMESPACE_OID, f"encounter-op-{OP_REGNO}")
+  #   - IP Encounters: uuid.uuid5(uuid.NAMESPACE_OID, f"encounter-ip-{INREGNO}")
+  #
+  # Patient Lookup Strategy
+  # =======================
+  # - Patient records must exist from patient_registration migration
+  # - Lookup: SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f"patient-{OP_NO}")
+  # - For IP encounters: OP_NO is obtained via join: IPREG.OPREGNO = OP_REG_MST.OP_REGNO -> OP_REG_MST.OP_NO
+  #
+  # The id is mapped from source identifiers to preserve join relationships.
+  # The external_id is used for:
+  # - External references from other migrations (e.g., clinical data/questionnaire responses)
+  # - Lookups: SELECT id FROM emr_encounter WHERE external_id = '<uuid>'
+  #
+  # SQL INSERT pattern:
+  # INSERT INTO emr_encounter (id, external_id, patient_id, facility_id, status, encounter_class, ...) 
+  # VALUES (
+  #   <OP_REGNO or INREGNO>,
+  #   '<uuid>',
+  #   (SELECT id FROM emr_patient WHERE external_id = '<patient_uuid>'),
+  #   1,
+  #   'in-progress',
+  #   'outpatient',
+  #   ...
+  # );
+  # -- id is mapped directly from source OP_REGNO or INREGNO
+  
+  dependencies:
+    - patient_registration_migration
+      description: Patient records must exist before creating encounters
+      lookup_requirement: "Patient lookup via external_id: uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+  
+  datasets:
+    # Dataset 1: OP Encounters
+    - name: op_encounters
+      description: Outpatient visit/encounter records
+      target_table: emr_encounter
+      target_model: Encounter
+      source_table: SSMMHOS.OP_REG_MST
+      source_primary_key: OP_REGNO
+      
+      primary_key:
+        field: id
+        type: integer
+        source_field: OP_REGNO
+        generation: "Mapped directly from source OP_REGNO to preserve joins"
+        description: "Primary key - mapped from source OP_REGNO, specified directly in INSERT"
+        
+      external_id:
+        field: external_id
+        type: uuid
+        generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'encounter-op-{OP_REGNO}')"
+        description: "Deterministic UUID for external references"
+        required: true
+        unique: true
+        
+      patient_lookup:
+        source_field: OP_NO
+        lookup_query: "SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+        description: "Lookup patient_id using OP_NO to generate patient external_id"
+        
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key - mapped directly from source OP_REGNO to preserve joins
+          source_field: OP_REGNO
+          generated: false
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: Unique external identifier (UUID) - generated deterministically from OP_REGNO
+          generated: true
+          generation_function: "uuid.uuid5(uuid.NAMESPACE_OID, f'encounter-op-{OP_REGNO}')"
+          
+        - name: patient_id
+          type: integer
+          required: true
+          description: Foreign key to emr_patient (lookup via external_id)
+          lookup_required: true
+          
+        - name: facility_id
+          type: integer
+          required: true
+          description: Foreign key to facility_facility
+          default: 1
+          
+        - name: status
+          type: string
+          required: true
+          max_length: 100
+          description: Encounter status (planned, arrived, triaged, in-progress, onleave, finished, cancelled)
+          
+        - name: status_history
+          type: json
+          required: false
+          description: Status change history (JSON)
+          default: {}
+          
+        - name: encounter_class
+          type: string
+          required: true
+          max_length: 100
+          description: Encounter class (ambulatory, emergency, field, home, inpatient, outpatient, pre-admission, virtual)
+          
+        - name: encounter_class_history
+          type: json
+          required: false
+          description: Class change history (JSON)
+          default: {}
+          
+        - name: period
+          type: json
+          required: false
+          description: Encounter period with start/end dates (JSON)
+          default: {}
+          
+        - name: hospitalization
+          type: json
+          required: false
+          description: Hospitalization details (JSON)
+          default: {}
+          
+        - name: priority
+          type: string
+          required: false
+          max_length: 100
+          description: Encounter priority
+          
+        - name: external_identifier
+          type: string
+          required: false
+          max_length: 100
+          description: External system identifier
+          
+        - name: care_team
+          type: json
+          required: false
+          description: Care team members (JSON)
+          default: {}
+          
+        - name: facility_organization_cache
+          type: array
+          required: false
+          description: Array of organization IDs (PostgreSQL array)
+          default: []
+          
+        - name: current_location_id
+          type: integer
+          required: false
+          description: Foreign key to emr_facilitylocation (nullable)
+          
+        - name: discharge_summary_advice
+          type: text
+          required: false
+          description: Discharge summary and advice
+          
+        - name: tags
+          type: array
+          required: false
+          description: Tags (PostgreSQL array)
+          default: []
+          
+        - name: appointment_id
+          type: integer
+          required: false
+          description: Foreign key to emr_tokenbooking (nullable)
+          
+        - name: history
+          type: json
+          required: false
+          description: History metadata (JSON)
+          default: {}
+          
+        - name: meta
+          type: json
+          required: false
+          description: Additional metadata (JSON)
+          default: {}
+          
+        - name: created_date
+          type: datetime
+          required: false
+          description: Creation timestamp
+          
+        - name: modified_date
+          type: datetime
+          required: false
+          description: Last modification timestamp
+          
+        - name: deleted
+          type: boolean
+          required: false
+          description: Soft delete flag
+          default: false
+          
+        - name: created_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          
+        - name: updated_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+      
+      constraints:
+        - id is mapped directly from source OP_REGNO (preserves joins)
+        - external_id must be unique
+        - patient_id must reference valid patient (lookup via external_id)
+        - facility_id must reference valid facility
+        - status must be valid enum value
+        - encounter_class must be valid enum value
+        - id is specified directly in INSERT statements (from source field)
+    
+    # Dataset 2: IP Encounters
+    - name: ip_encounters
+      description: Inpatient admission/encounter records
+      target_table: emr_encounter
+      target_model: Encounter
+      source_table: SSMMHOS.IPREG
+      source_primary_key: INREGNO
+      join_required: true
+      join_table: SSMMHOS.OP_REG_MST
+      join_condition: IPREG.OPREGNO = OP_REG_MST.OP_REGNO
+      
+      primary_key:
+        field: id
+        type: integer
+        source_field: INREGNO
+        generation: "Mapped directly from source INREGNO to preserve joins"
+        description: "Primary key - mapped from source INREGNO, specified directly in INSERT"
+        
+      external_id:
+        field: external_id
+        type: uuid
+        generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'encounter-ip-{INREGNO}')"
+        description: "Deterministic UUID for external references"
+        required: true
+        unique: true
+        
+      patient_lookup:
+        source_field: OP_NO (via join with OP_REG_MST)
+        lookup_query: "SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+        description: "Lookup patient_id using OP_NO from joined OP_REG_MST"
+        
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key - mapped directly from source INREGNO to preserve joins
+          source_field: INREGNO
+          generated: false
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: Unique external identifier (UUID) - generated deterministically from INREGNO
+          generated: true
+          generation_function: "uuid.uuid5(uuid.NAMESPACE_OID, f'encounter-ip-{INREGNO}')"
+          
+        - name: patient_id
+          type: integer
+          required: true
+          description: Foreign key to emr_patient (lookup via external_id, OP_NO from joined OP_REG_MST)
+          lookup_required: true
+          
+        - name: facility_id
+          type: integer
+          required: true
+          description: Foreign key to facility_facility
+          default: 1
+          
+        - name: status
+          type: string
+          required: true
+          max_length: 100
+          description: Encounter status (planned, arrived, triaged, in-progress, onleave, finished, cancelled)
+          
+        - name: status_history
+          type: json
+          required: false
+          description: Status change history (JSON)
+          default: {}
+          
+        - name: encounter_class
+          type: string
+          required: true
+          max_length: 100
+          description: Encounter class (ambulatory, emergency, field, home, inpatient, outpatient, pre-admission, virtual)
+          default: "inpatient"
+          
+        - name: encounter_class_history
+          type: json
+          required: false
+          description: Class change history (JSON)
+          default: {}
+          
+        - name: period
+          type: json
+          required: false
+          description: Encounter period with start/end dates (JSON)
+          default: {}
+          
+        - name: hospitalization
+          type: json
+          required: false
+          description: Hospitalization details (JSON)
+          default: {}
+          
+        - name: priority
+          type: string
+          required: false
+          max_length: 100
+          description: Encounter priority
+          
+        - name: external_identifier
+          type: string
+          required: false
+          max_length: 100
+          description: External system identifier
+          
+        - name: care_team
+          type: json
+          required: false
+          description: Care team members (JSON)
+          default: {}
+          
+        - name: facility_organization_cache
+          type: array
+          required: false
+          description: Array of organization IDs (PostgreSQL array)
+          default: []
+          
+        - name: current_location_id
+          type: integer
+          required: false
+          description: Foreign key to emr_facilitylocation (nullable)
+          
+        - name: discharge_summary_advice
+          type: text
+          required: false
+          description: Discharge summary and advice
+          
+        - name: tags
+          type: array
+          required: false
+          description: Tags (PostgreSQL array)
+          default: []
+          
+        - name: appointment_id
+          type: integer
+          required: false
+          description: Foreign key to emr_tokenbooking (nullable)
+          
+        - name: history
+          type: json
+          required: false
+          description: History metadata (JSON)
+          default: {}
+          
+        - name: meta
+          type: json
+          required: false
+          description: Additional metadata (JSON)
+          default: {}
+          
+        - name: created_date
+          type: datetime
+          required: false
+          description: Creation timestamp
+          
+        - name: modified_date
+          type: datetime
+          required: false
+          description: Last modification timestamp
+          
+        - name: deleted
+          type: boolean
+          required: false
+          description: Soft delete flag
+          default: false
+          
+        - name: created_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          
+        - name: updated_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+      
+      constraints:
+        - id is mapped directly from source INREGNO (preserves joins)
+        - external_id must be unique
+        - patient_id must reference valid patient (lookup via external_id)
+        - facility_id must reference valid facility
+        - status must be valid enum value
+        - encounter_class must be valid enum value
+        - id is specified directly in INSERT statements (from source field)
+
+

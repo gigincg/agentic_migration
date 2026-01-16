@@ -1,0 +1,147 @@
+# Source Mapping for File Uploads Migration
+# This documents the FINAL mapping used in the migration
+# This is a post-analysis artifact, not a plan
+
+mapping:
+  source_table: SSMMEMR.MEDICAL_RECORDS
+  target_table: emr_fileupload
+  row_count: 237458
+  
+  field_mappings:
+    # Primary Key
+    - source: MEDRECSEQ
+      target: name
+      transformation: Convert to string
+      notes: Used as filename since FILENAME column is NULL
+      
+    # Internal Identifier
+    - source: Generated
+      target: internal_name
+      transformation: UUID + timestamp
+      format: "{uuid}{timestamp}"
+      notes: Generated for each record
+      
+    # External Identifier
+    - source: Generated
+      target: external_id
+      transformation: UUID
+      notes: Unique identifier for each file upload
+      
+    # Encounter Association
+    - source: OP_REGNO (from OP_REG_MST join)
+      target: associating_id
+      transformation: |
+        1. Join MEDICAL_RECORDS with OP_REG_MST on OP_NO and date
+        2. Extract OP_REGNO from joined result
+        3. Query emr_encounter WHERE meta->>'source_op_regno' = OP_REGNO
+        4. Use encounter.external_id (UUID) as string
+      notes: |
+        - MEDICAL_RECORDS does NOT have OP_REGNO directly
+        - Must join with OP_REG_MST to get OP_REGNO
+        - Join condition: OP_NO match AND (OP_REG_DATE = RE_REGDATE OR SCAN_DATE = RE_REGDATE)
+      
+    # File Type
+    - source: Constant
+      target: file_type
+      value: "encounter"
+      notes: Hardcoded as specified
+      
+    # File Category
+    - source: MEDREC_CATSEQ
+      target: file_category
+      transformation: |
+        -2 -> "medical_record"
+        Other -> "unspecified"
+      notes: Default mapping, can be enhanced
+      
+    # Upload Status
+    - source: Constant
+      target: upload_completed
+      value: true
+      notes: All migrated files marked as completed
+      
+    # Archive Status
+    - source: Constant
+      target: is_archived
+      value: false
+      notes: All migrated files marked as not archived
+      
+    # Metadata
+    - source: Multiple
+      target: meta
+      transformation: |
+        {
+          "source_medrecseq": MEDRECSEQ,
+          "source_op_no": OP_NO,
+          "source_op_regno": OP_REGNO,
+          "source_table": "SSMMEMR.MEDICAL_RECORDS",
+          "migration_date": current_timestamp,
+          "url": "{BASE_URL}/{YYYYMM}/{MEDRECSEQ}",
+          "yyyymm": extracted from SCAN_DATE or OP_REG_DATE
+        }
+      notes: Stores source references and URL information
+      
+    # Dates
+    - source: SCAN_DATE (preferred) or OP_REG_DATE or CHART_DATE
+      target: created_date, modified_date
+      transformation: Use first available date, fallback to current timestamp
+      notes: Used for both created_date and modified_date
+      
+    # URL Construction
+    - source: SCAN_DATE or OP_REG_DATE
+      target: url (in meta)
+      transformation: |
+        Extract YYYYMM from date
+        Construct: {BASE_URL}/{YYYYMM}/{MEDRECSEQ}
+      example: "https://files.example.com/201807/3636"
+      notes: |
+        - BASE_URL from FILE_UPLOAD_BASE_URL environment variable
+        - YYYYMM format: YYYYMM (e.g., 201807)
+        - Filename: MEDRECSEQ as string
+        
+  join_strategy:
+    table: OP_REG_MST
+    schema: SSMMHOS
+    join_type: LEFT JOIN
+    conditions:
+      - MEDICAL_RECORDS.OP_NO = OP_REG_MST.OP_NO
+      - (MEDICAL_RECORDS.OP_REG_DATE = OP_REG_MST.RE_REGDATE 
+         OR (MEDICAL_RECORDS.OP_REG_DATE IS NULL 
+             AND MEDICAL_RECORDS.SCAN_DATE = OP_REG_MST.RE_REGDATE))
+    notes: |
+      - Prefer OP_REG_DATE match
+      - Fallback to SCAN_DATE if OP_REG_DATE is NULL
+      - Multiple matches possible (same patient, same date)
+      - Take first match
+      
+  encounter_mapping:
+    source: OP_REGNO (from OP_REG_MST join)
+    target: encounter.external_id
+    lookup: |
+      Query emr_encounter WHERE meta->>'source_op_regno' = OP_REGNO
+      Use encounter.external_id (UUID) as associating_id
+    notes: |
+      - OP_REGNO stored in encounter.meta['source_op_regno']
+      - Must exist in target database (from patients migration)
+      - Records without valid encounter are skipped
+      
+  data_quality:
+    total_records: 237458
+    records_with_op_no: ~237458 (most records have OP_NO)
+    records_with_encounter_match: Varies (depends on encounter migration)
+    records_skipped: Records without valid encounter match
+    notes: |
+      - FILENAME column is NULL for all records
+      - MEDRECSEQ used as filename
+      - Some records may not have matching OP_REGNO
+      
+  transformations_applied:
+    - Date extraction for YYYYMM format
+    - UUID generation for external_id and internal_name
+    - String conversion for MEDRECSEQ
+    - JSON metadata construction
+    - Encounter external_id lookup
+    - URL construction with base URL and date path
+
+
+

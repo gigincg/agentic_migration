@@ -1,0 +1,90 @@
+# Source Mapping for Questionnaire Responses Migration
+# This documents the FINAL mapping used in the migration
+# This is a post-analysis artifact, not a plan
+# 
+# NOTE: This file will be updated after the migration runs with actual mapping details
+
+mapping:
+  # General Mapping Strategy
+  strategy:
+    description: "Each clinical data table becomes a Questionnaire, each row becomes a QuestionnaireResponse"
+    questionnaire_generation: "Pre-created in configurations/questionnaires/output/questionnaires.sql"
+    response_generation: "One QuestionnaireResponse per row in clinical data table"
+    
+  # Encounter Linking Strategy
+  encounter_linking:
+    priority_1_direct_op_regno:
+      description: "Use OP_REGNO directly as encounter_id (OP_REGNO is the encounter ID)"
+      applicable_tables:
+        - SSMMEMR.EMR_VITAL_SIGNS
+        - SSMMHOS.EMR_VITAL_SIGNS
+      fallback: "Date-based matching if OP_REGNO is NULL"
+      
+    priority_2_date_based:
+      description: "Match by BOTH patient (OP_NO) AND date"
+      critical_requirement: "Both patient and date must match to prevent linking to wrong patient's encounter"
+      applicable_tables:
+        - All tables with date_based strategy (see source_meta.yml)
+      date_columns:
+        - A_DATE: PRESENT_COMPLAINT, EMR_DIAGNOSIS, FOLLOWUP_ADVICE, GENRAL_SYS_EXM, OUTSIDE_INVESTIGATION, PROCEDURE_POSTOP
+        - E_DATE: EMR_CKEDITOR, PASTFAMILYHISTORY
+        - EDATE: EMR_MEDICIN1, EMR_DET, EMR_SERVICE1
+        - EMDATE: EMR_MEDICIN2, PATIENT_ALLERGY
+        - EMR_DATE: EMR_SERVICE
+        - REFFERENCE_DATE: EMR_REFERENCE
+        - CREATE_DATE: PATIENT_REMARKS
+        - OP_REG_DATE/CHART_DATE: MEDICAL_RECORDS
+      
+    priority_3_patient_level:
+      description: "Set encounter_id = NULL, link only to patient"
+      applicable_tables:
+        - Tables where no encounter match found
+        - Patient-level clinical data (e.g., family history, allergies)
+  
+  # Patient Linking
+  patient_linking:
+    source_field: OP_NO
+    target_field: patient_id
+    lookup_method: "SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+    external_id_generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+  
+  # Questionnaire Linking
+  questionnaire_linking:
+    slug_generation: "{schema.lower()}-{table_name.lower()}".replace('_', '-')
+    lookup_method: "SELECT id FROM emr_questionnaire WHERE slug = '<slug>'"
+    source: "configurations/questionnaires/output/questionnaires.sql"
+  
+  # Response Generation
+  response_generation:
+    external_id_generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'questionnaire-response-{schema}-{table}-{rowid}')"
+    question_id_generation: "uuid.uuid5(uuid.NAMESPACE_DNS, f'{schema}.{table}.{column.lower()}')"
+    subject_id_generation: |
+      If encounter_id is not NULL:
+        subject_id = encounter.external_id
+      Else:
+        subject_id = patient.external_id
+  
+  # Migration Metadata
+  migration_metadata:
+    location: "meta.migration_meta"
+    structure:
+      source_table: "Format: 'SCHEMA.TABLE_NAME'"
+      source_fields: "Map of field_name -> source_column_name"
+    required_fields:
+      - source_table
+      - source_fields (must include OP_NO, date_column if used, ROWID, and all clinical data columns)
+  
+  # Field Mappings (to be populated after migration)
+  table_mappings:
+    # This section will be populated after migration runs
+    # Each table will have:
+    #   - source_table: Schema and table name
+    #   - questionnaire_slug: Generated slug
+    #   - encounter_linking_strategy: Strategy used
+    #   - columns_mapped: List of columns included in responses
+    #   - rows_processed: Number of rows processed
+    #   - responses_generated: Number of responses generated
+    #   - encounter_linking_stats: Statistics on encounter linking success
+    
+    note: "This section will be populated after migration execution"
+

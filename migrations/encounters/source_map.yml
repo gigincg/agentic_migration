@@ -1,0 +1,359 @@
+# Source to Target Mapping for Encounters Migration
+# Documents the FINAL mapping used (post-analysis artifact)
+
+mapping:
+  # OP Encounter Mapping
+  op_encounters:
+    source:
+      table: OP_REG_MST
+      schema: SSMMHOS
+      primary_key: OP_REGNO
+      
+    target:
+      table: emr_encounter
+      model: Encounter
+      
+    transformations:
+      # Primary Key Strategy
+      # - Target primary key: id (mapped directly from source OP_REGNO to preserve joins)
+      # - External ID: external_id (UUID, generated deterministically from OP_REGNO)
+      # - Generation function: uuid.uuid5(uuid.NAMESPACE_OID, f"encounter-op-{OP_REGNO}")
+      # - Patient lookup: SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f"patient-{OP_NO}")
+      # - ID mapping: id is mapped directly from source OP_REGNO to preserve join relationships
+      
+      id:
+        source: OP_REGNO
+        type: integer
+        required: true
+        description: Primary key - mapped directly from source OP_REGNO to preserve joins
+      
+      external_id:
+        source: OP_REGNO
+        type: uuid
+        generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'encounter-op-{OP_REGNO}')"
+        description: Deterministic UUID for external references
+        
+      patient_id:
+        source: OP_NO
+        type: integer
+        required: true
+        lookup: "SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+        description: Foreign key to emr_patient (lookup via external_id)
+        
+      facility_id:
+        source: null
+        type: integer
+        required: true
+        default: 1
+        description: Foreign key to facility_facility (default facility, may need configuration)
+        
+      status:
+        source: CANCEL, VALIDTILL
+        type: string
+        required: true
+        transformation: |
+          if CANCEL == 'Y': 'cancelled'
+          elif VALIDTILL and VALIDTILL < current_date: 'finished'
+          else: 'in-progress'
+        
+      status_history:
+        source: null
+        type: json
+        default: {}
+        
+      encounter_class:
+        source: VISIT_TYPE
+        type: string
+        required: true
+        transformation: |
+          if VISIT_TYPE == 'E': 'emergency'
+          else: 'outpatient'
+        
+      encounter_class_history:
+        source: null
+        type: json
+        default: {}
+        
+      period:
+        source: RE_REGDATE, VALIDTILL, CANCEL_TIME
+        type: json
+        transformation: |
+          {
+            "start": RE_REGDATE.isoformat() if RE_REGDATE else null,
+            "end": (CANCEL_TIME or VALIDTILL).isoformat() if (CANCEL_TIME or VALIDTILL) else null
+          }
+        
+      hospitalization:
+        source: null
+        type: json
+        default: {}
+        
+      priority:
+        source: null
+        type: string
+        default: null
+        
+      external_identifier:
+        source: TOKENNO or BILLNO
+        type: string
+        nullable: true
+        max_length: 100
+        transformation: "Use TOKENNO if available, else BILLNO, else NULL"
+        
+      care_team:
+        source: DO_CODE
+        type: json
+        transformation: |
+          {
+            "members": [{"code": DO_CODE}] if DO_CODE else []
+          }
+        default: {}
+        
+      facility_organization_cache:
+        source: null
+        type: array
+        default: []
+        
+      current_location_id:
+        source: null
+        type: integer
+        default: null
+        
+      discharge_summary_advice:
+        source: REMARKS
+        type: text
+        nullable: true
+        
+      tags:
+        source: null
+        type: array
+        default: []
+        
+      appointment_id:
+        source: null
+        type: integer
+        default: null
+        
+      history:
+        source: null
+        type: json
+        default: {}
+        
+      meta:
+        source: OP_REGNO, TOKENNO, BILLNO, YEARCODE, TRANSTYPE
+        type: json
+        transformation: |
+          {
+            "source_op_regno": OP_REGNO,
+            "source_tokenno": TOKENNO if TOKENNO else null,
+            "source_billno": BILLNO if BILLNO else null,
+            "source_yearcode": YEARCODE if YEARCODE else null,
+            "source_transtype": TRANSTYPE if TRANSTYPE else null
+          }
+        default: {}
+        
+      created_date:
+        source: RE_REGDATE
+        type: datetime
+        nullable: true
+        
+      modified_date:
+        source: RE_REGDATE
+        type: datetime
+        nullable: true
+        
+      deleted:
+        source: null
+        type: boolean
+        default: false
+        
+      created_by_id:
+        source: null
+        type: integer
+        default: null
+        
+      updated_by_id:
+        source: null
+        type: integer
+        default: null
+        
+  # IP Encounter Mapping
+  ip_encounters:
+    source:
+      table: IPREG
+      schema: SSMMHOS
+      primary_key: INREGNO
+      join_required: true
+      join_table: OP_REG_MST
+      join_condition: IPREG.OPREGNO = OP_REG_MST.OP_REGNO
+      
+    target:
+      table: emr_encounter
+      model: Encounter
+      
+    transformations:
+      # Primary Key Strategy
+      # - Target primary key: id (mapped directly from source INREGNO to preserve joins)
+      # - External ID: external_id (UUID, generated deterministically from INREGNO)
+      # - Generation function: uuid.uuid5(uuid.NAMESPACE_OID, f"encounter-ip-{INREGNO}")
+      # - Patient lookup: SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f"patient-{OP_NO}")
+      #   (OP_NO obtained via join: IPREG -> OP_REG_MST -> OP_NO)
+      # - ID mapping: id is mapped directly from source INREGNO to preserve join relationships
+      
+      id:
+        source: INREGNO
+        type: integer
+        required: true
+        description: Primary key - mapped directly from source INREGNO to preserve joins
+      
+      external_id:
+        source: INREGNO
+        type: uuid
+        generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'encounter-ip-{INREGNO}')"
+        description: Deterministic UUID for external references
+        
+      patient_id:
+        source: OP_NO (via join with OP_REG_MST)
+        type: integer
+        required: true
+        lookup: "SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+        description: Foreign key to emr_patient (OP_NO from joined OP_REG_MST)
+        
+      facility_id:
+        source: null
+        type: integer
+        required: true
+        default: 1
+        description: Foreign key to facility_facility (default facility, may need configuration)
+        
+      status:
+        source: IPDISCHRG_DT
+        type: string
+        required: true
+        transformation: |
+          if IPDISCHRG_DT: 'finished'
+          else: 'in-progress'
+        
+      status_history:
+        source: null
+        type: json
+        default: {}
+        
+      encounter_class:
+        source: null
+        type: string
+        required: true
+        default: "inpatient"
+        
+      encounter_class_history:
+        source: null
+        type: json
+        default: {}
+        
+      period:
+        source: IPREGDATE, IPDISCHRG_DT
+        type: json
+        transformation: |
+          {
+            "start": IPREGDATE.isoformat() if IPREGDATE else null,
+            "end": IPDISCHRG_DT.isoformat() if IPDISCHRG_DT else null
+          }
+        
+      hospitalization:
+        source: WARDSEQ, ROOMSEQ
+        type: json
+        transformation: |
+          {
+            "ward_seq": WARDSEQ if WARDSEQ else null,
+            "room_seq": ROOMSEQ if ROOMSEQ else null
+          }
+        default: {}
+        
+      priority:
+        source: null
+        type: string
+        default: null
+        
+      external_identifier:
+        source: INREGNO_HOS
+        type: string
+        nullable: true
+        max_length: 100
+        
+      care_team:
+        source: DO_CODE
+        type: json
+        transformation: |
+          {
+            "members": [{"code": DO_CODE}] if DO_CODE else []
+          }
+        default: {}
+        
+      facility_organization_cache:
+        source: null
+        type: array
+        default: []
+        
+      current_location_id:
+        source: null
+        type: integer
+        default: null
+        
+      discharge_summary_advice:
+        source: null
+        type: text
+        nullable: true
+        
+      tags:
+        source: null
+        type: array
+        default: []
+        
+      appointment_id:
+        source: null
+        type: integer
+        default: null
+        
+      history:
+        source: null
+        type: json
+        default: {}
+        
+      meta:
+        source: INREGNO, INREGNO_HOS, OPREGNO, COMPANYCODE
+        type: json
+        transformation: |
+          {
+            "source_inregno": INREGNO,
+            "source_inregno_hos": INREGNO_HOS if INREGNO_HOS else null,
+            "source_opregno": OPREGNO if OPREGNO else null,
+            "source_companycode": COMPANYCODE if COMPANYCODE else null
+          }
+        default: {}
+        
+      created_date:
+        source: IPREGDATE or INSERTED_DATE
+        type: datetime
+        nullable: true
+        
+      modified_date:
+        source: IPDISCHRG_DT or IPREGDATE
+        type: datetime
+        nullable: true
+        
+      deleted:
+        source: null
+        type: boolean
+        default: false
+        
+      created_by_id:
+        source: null
+        type: integer
+        default: null
+        
+      updated_by_id:
+        source: null
+        type: integer
+        default: null
+
+

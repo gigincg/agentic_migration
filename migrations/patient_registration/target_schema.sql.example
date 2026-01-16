@@ -1,0 +1,26 @@
+-- Target Database Schema for Patient Registration Migration
+-- This SQL file creates the target database tables, constraints, and indexes
+-- Execute this file to create the schema before loading migration data
+
+-- Table: emr_patient
+-- Patient master records
+CREATE TABLE IF NOT EXISTS emr_patient (
+    id INTEGER NOT NULL,
+    external_id UUID NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    gender VARCHAR(35) NOT NULL,
+    phone_number VARCHAR(14),
+    emergency_phone_number VARCHAR(14),
+    address TEXT,
+    permanent_address TEXT,
+    pincode INTEGER,
+    date_of_birth DATE,
+    created_date TIMESTAMP,
+    modified_date TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT chk_gender_valid CHECK (gender IN ('male', 'female', 'non_binary', 'transgender', 'other'))
+);
+
+-- Unique constraint on external_id
+CREATE UNIQUE INDEX IF NOT EXISTS idx_patient_external_id ON emr_patient(external_id);
+

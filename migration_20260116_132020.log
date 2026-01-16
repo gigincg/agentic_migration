@@ -1,0 +1,473 @@
+======================================================================
+QUESTIONNAIRE RESPONSES MIGRATION
+======================================================================
+[13:20:20] [INFO] Migration started
+[13:20:20] [INFO] Migration User ID: 1
+
+Key Design Decisions:
+  - All relations use numerical IDs (patient_id=OP_NO*100, encounter_id=OP_REGNO)
+  - UUIDs only for external_id fields
+  - subject_id is always patient's external_id
+  - Timestamps taken from source data (not NOW())
+  - created_by_id/updated_by_id = 1 (from MIGRATION_USER_ID env var)
+  - Sequential processing (no multi-threading)
+  - Separate output file per source table
+
+----------------------------------------------------------------------
+[13:20:20] [INFO] STEP 1: Loading specifications...
+----------------------------------------------------------------------
+[13:20:20] [INFO] ✓ Specifications loaded
+----------------------------------------------------------------------
+[13:20:20] [INFO] STEP 2: Connecting to target database...
+----------------------------------------------------------------------
+[13:20:20] [INFO] ✓ Connected to target database
+----------------------------------------------------------------------
+[13:20:20] [INFO] STEP 3: Ensuring target schema exists...
+----------------------------------------------------------------------
+[13:20:20] [INFO] ✓ Target schema verified/created
+----------------------------------------------------------------------
+[13:20:20] [INFO] STEP 4: Preparing output directory...
+----------------------------------------------------------------------
+[13:20:20] [INFO] ✓ Output directory ready
+----------------------------------------------------------------------
+[13:20:20] [INFO] STEP 5: Processing clinical data tables (sequential)...
+----------------------------------------------------------------------
+[13:20:20] [INFO] Found 30 tables to process
+[13:20:20] [INFO] Sorting tables to process SSMMEMR before SSMMHOS...
+[13:20:20] [INFO] Processing order established: 30 tables
+
+======================================================================
+>>> STARTING TABLE [1/30]: SSMMEMR.DISCHARGE3_MED
+======================================================================
+[13:20:20] [INFO] Table: SSMMEMR.DISCHARGE3_MED
+[13:20:20] [INFO] Expected rows: 7
+[13:20:20] [INFO] FETCH: Querying source database for SSMMEMR.DISCHARGE3_MED...
+[13:20:20] [INFO] FETCH: ✓ Got 7 rows in 0.1s
+[13:20:20] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.DISCHARGE3_MED...
+[13:20:20] [WARN]   ⚠ Questionnaire not found for slug 'discharge3-med', skipping...
+[13:20:20] [WARN] SKIP: No responses generated for SSMMEMR.DISCHARGE3_MED
+<<< FINISHED TABLE [1/30]: SSMMEMR.DISCHARGE3_MED
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [2/30]: SSMMHOS.DISCHARGE3_MED
+======================================================================
+[13:20:20] [INFO] Table: SSMMHOS.DISCHARGE3_MED
+[13:20:20] [INFO] Expected rows: 1
+[13:20:20] [INFO] FETCH: Querying source database for SSMMHOS.DISCHARGE3_MED...
+[13:20:20] [INFO] FETCH: ✓ Got 1 rows in 0.0s
+[13:20:20] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.DISCHARGE3_MED...
+[13:20:20] [WARN]   ⚠ Questionnaire not found for slug 'discharge3-med', skipping...
+[13:20:20] [WARN] SKIP: No responses generated for SSMMHOS.DISCHARGE3_MED
+<<< FINISHED TABLE [2/30]: SSMMHOS.DISCHARGE3_MED
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [3/30]: SSMMEMR.EMR_CKEDITOR
+======================================================================
+[13:20:20] [INFO] Table: SSMMEMR.EMR_CKEDITOR
+[13:20:20] [INFO] Expected rows: 81,048
+[13:20:20] [INFO] FETCH: Querying source database for SSMMEMR.EMR_CKEDITOR...
+[13:20:20] [INFO] FETCH: ✓ Got 81,048 rows in 0.3s
+[13:20:20] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_CKEDITOR...
+[13:20:20] [WARN]   ⚠ Questionnaire not found for slug 'emr-ckeditor', skipping...
+[13:20:20] [WARN] SKIP: No responses generated for SSMMEMR.EMR_CKEDITOR
+<<< FINISHED TABLE [3/30]: SSMMEMR.EMR_CKEDITOR
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [4/30]: SSMMHOS.EMR_CKEDITOR
+======================================================================
+[13:20:20] [INFO] Table: SSMMHOS.EMR_CKEDITOR
+[13:20:20] [INFO] Expected rows: 5,700
+[13:20:20] [INFO] FETCH: Querying source database for SSMMHOS.EMR_CKEDITOR...
+[13:20:20] [INFO] FETCH: ✓ Got 5,700 rows in 0.0s
+[13:20:20] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_CKEDITOR...
+[13:20:20] [WARN]   ⚠ Questionnaire not found for slug 'emr-ckeditor', skipping...
+[13:20:20] [WARN] SKIP: No responses generated for SSMMHOS.EMR_CKEDITOR
+<<< FINISHED TABLE [4/30]: SSMMHOS.EMR_CKEDITOR
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [5/30]: SSMMEMR.EMR_DET
+======================================================================
+[13:20:20] [INFO] Table: SSMMEMR.EMR_DET
+[13:20:20] [INFO] Expected rows: 244,694
+[13:20:20] [INFO] FETCH: Querying source database for SSMMEMR.EMR_DET...
+[13:20:21] [INFO] FETCH: ✓ Got 244,694 rows in 0.5s
+[13:20:21] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_DET...
+[13:20:21] [WARN]   ⚠ Questionnaire not found for slug 'emr-det', skipping...
+[13:20:21] [WARN] SKIP: No responses generated for SSMMEMR.EMR_DET
+<<< FINISHED TABLE [5/30]: SSMMEMR.EMR_DET
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [6/30]: SSMMHOS.EMR_DET
+======================================================================
+[13:20:21] [INFO] Table: SSMMHOS.EMR_DET
+[13:20:21] [INFO] Expected rows: 10,365
+[13:20:21] [INFO] FETCH: Querying source database for SSMMHOS.EMR_DET...
+[13:20:21] [INFO] FETCH: ✓ Got 10,365 rows in 0.0s
+[13:20:21] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_DET...
+[13:20:21] [WARN]   ⚠ Questionnaire not found for slug 'emr-det', skipping...
+[13:20:21] [WARN] SKIP: No responses generated for SSMMHOS.EMR_DET
+<<< FINISHED TABLE [6/30]: SSMMHOS.EMR_DET
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [7/30]: SSMMEMR.EMR_DIAGNOSIS
+======================================================================
+[13:20:21] [INFO] Table: SSMMEMR.EMR_DIAGNOSIS
+[13:20:21] [INFO] Expected rows: 90,340
+[13:20:21] [INFO] FETCH: Querying source database for SSMMEMR.EMR_DIAGNOSIS...
+[13:20:21] [INFO] FETCH: ✓ Got 90,340 rows in 0.3s
+[13:20:21] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_DIAGNOSIS...
+[13:20:21] [WARN]   ⚠ Questionnaire not found for slug 'emr-diagnosis', skipping...
+[13:20:21] [WARN] SKIP: No responses generated for SSMMEMR.EMR_DIAGNOSIS
+<<< FINISHED TABLE [7/30]: SSMMEMR.EMR_DIAGNOSIS
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [8/30]: SSMMEMR.EMR_MEDICIN1
+======================================================================
+[13:20:21] [INFO] Table: SSMMEMR.EMR_MEDICIN1
+[13:20:21] [INFO] Expected rows: 229,855
+[13:20:21] [INFO] FETCH: Querying source database for SSMMEMR.EMR_MEDICIN1...
+[13:20:22] [INFO] FETCH: ✓ Got 229,855 rows in 0.8s
+[13:20:22] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_MEDICIN1...
+[13:20:22] [WARN]   ⚠ Questionnaire not found for slug 'emr-medicin1', skipping...
+[13:20:22] [WARN] SKIP: No responses generated for SSMMEMR.EMR_MEDICIN1
+<<< FINISHED TABLE [8/30]: SSMMEMR.EMR_MEDICIN1
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [9/30]: SSMMHOS.EMR_MEDICIN1
+======================================================================
+[13:20:22] [INFO] Table: SSMMHOS.EMR_MEDICIN1
+[13:20:22] [INFO] Expected rows: 329,088
+[13:20:22] [INFO] FETCH: Querying source database for SSMMHOS.EMR_MEDICIN1...
+[13:20:23] [INFO] FETCH: ✓ Got 329,088 rows in 1.1s
+[13:20:23] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_MEDICIN1...
+[13:20:23] [WARN]   ⚠ Questionnaire not found for slug 'emr-medicin1', skipping...
+[13:20:23] [WARN] SKIP: No responses generated for SSMMHOS.EMR_MEDICIN1
+<<< FINISHED TABLE [9/30]: SSMMHOS.EMR_MEDICIN1
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [10/30]: SSMMEMR.EMR_MEDICIN2
+======================================================================
+[13:20:23] [INFO] Table: SSMMEMR.EMR_MEDICIN2
+[13:20:23] [INFO] Expected rows: 894,191
+[13:20:23] [INFO] FETCH: Querying source database for SSMMEMR.EMR_MEDICIN2...
+[13:20:26] [INFO] FETCH: ✓ Got 894,191 rows in 3.0s
+[13:20:26] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_MEDICIN2...
+[13:20:26] [WARN]   ⚠ Questionnaire not found for slug 'emr-medicin2', skipping...
+[13:20:26] [WARN] SKIP: No responses generated for SSMMEMR.EMR_MEDICIN2
+<<< FINISHED TABLE [10/30]: SSMMEMR.EMR_MEDICIN2
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [11/30]: SSMMHOS.EMR_MEDICIN2
+======================================================================
+[13:20:26] [INFO] Table: SSMMHOS.EMR_MEDICIN2
+[13:20:26] [INFO] Expected rows: 1,932,589
+[13:20:26] [INFO] FETCH: Querying source database for SSMMHOS.EMR_MEDICIN2...
+[13:20:32] [INFO] FETCH: ✓ Got 1,932,589 rows in 6.1s
+[13:20:32] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_MEDICIN2...
+[13:20:32] [WARN]   ⚠ Questionnaire not found for slug 'emr-medicin2', skipping...
+[13:20:32] [WARN] SKIP: No responses generated for SSMMHOS.EMR_MEDICIN2
+<<< FINISHED TABLE [11/30]: SSMMHOS.EMR_MEDICIN2
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [12/30]: SSMMEMR.EMR_REFERENCE
+======================================================================
+[13:20:32] [INFO] Table: SSMMEMR.EMR_REFERENCE
+[13:20:32] [INFO] Expected rows: 461
+[13:20:32] [INFO] FETCH: Querying source database for SSMMEMR.EMR_REFERENCE...
+[13:20:32] [INFO] FETCH: ✓ Got 461 rows in 0.0s
+[13:20:32] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_REFERENCE...
+[13:20:32] [WARN]   ⚠ Questionnaire not found for slug 'emr-reference', skipping...
+[13:20:32] [WARN] SKIP: No responses generated for SSMMEMR.EMR_REFERENCE
+<<< FINISHED TABLE [12/30]: SSMMEMR.EMR_REFERENCE
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [13/30]: SSMMHOS.EMR_REFERENCE
+======================================================================
+[13:20:32] [INFO] Table: SSMMHOS.EMR_REFERENCE
+[13:20:32] [INFO] Expected rows: 3
+[13:20:32] [INFO] FETCH: Querying source database for SSMMHOS.EMR_REFERENCE...
+[13:20:32] [INFO] FETCH: ✓ Got 3 rows in 0.0s
+[13:20:32] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_REFERENCE...
+[13:20:32] [WARN]   ⚠ Questionnaire not found for slug 'emr-reference', skipping...
+[13:20:32] [WARN] SKIP: No responses generated for SSMMHOS.EMR_REFERENCE
+<<< FINISHED TABLE [13/30]: SSMMHOS.EMR_REFERENCE
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [14/30]: SSMMEMR.EMR_SERVICE
+======================================================================
+[13:20:32] [INFO] Table: SSMMEMR.EMR_SERVICE
+[13:20:32] [INFO] Expected rows: 13,065
+[13:20:32] [INFO] FETCH: Querying source database for SSMMEMR.EMR_SERVICE...
+[13:20:33] [INFO] FETCH: ✓ Got 13,065 rows in 0.1s
+[13:20:33] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_SERVICE...
+[13:20:33] [WARN]   ⚠ Questionnaire not found for slug 'emr-service', skipping...
+[13:20:33] [WARN] SKIP: No responses generated for SSMMEMR.EMR_SERVICE
+<<< FINISHED TABLE [14/30]: SSMMEMR.EMR_SERVICE
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [15/30]: SSMMHOS.EMR_SERVICE
+======================================================================
+[13:20:33] [INFO] Table: SSMMHOS.EMR_SERVICE
+[13:20:33] [INFO] Expected rows: 7,363
+[13:20:33] [INFO] FETCH: Querying source database for SSMMHOS.EMR_SERVICE...
+[13:20:33] [INFO] FETCH: ✓ Got 7,363 rows in 0.0s
+[13:20:33] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_SERVICE...
+[13:20:33] [WARN]   ⚠ Questionnaire not found for slug 'emr-service', skipping...
+[13:20:33] [WARN] SKIP: No responses generated for SSMMHOS.EMR_SERVICE
+<<< FINISHED TABLE [15/30]: SSMMHOS.EMR_SERVICE
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [16/30]: SSMMEMR.EMR_SERVICE1
+======================================================================
+[13:20:33] [INFO] Table: SSMMEMR.EMR_SERVICE1
+[13:20:33] [INFO] Expected rows: 9,137
+[13:20:33] [INFO] FETCH: Querying source database for SSMMEMR.EMR_SERVICE1...
+[13:20:33] [INFO] FETCH: ✓ Got 9,137 rows in 0.0s
+[13:20:33] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_SERVICE1...
+[13:20:33] [WARN]   ⚠ Questionnaire not found for slug 'emr-service1', skipping...
+[13:20:33] [WARN] SKIP: No responses generated for SSMMEMR.EMR_SERVICE1
+<<< FINISHED TABLE [16/30]: SSMMEMR.EMR_SERVICE1
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [17/30]: SSMMHOS.EMR_SERVICE1
+======================================================================
+[13:20:33] [INFO] Table: SSMMHOS.EMR_SERVICE1
+[13:20:33] [INFO] Expected rows: 4,723
+[13:20:33] [INFO] FETCH: Querying source database for SSMMHOS.EMR_SERVICE1...
+[13:20:33] [INFO] FETCH: ✓ Got 4,723 rows in 0.0s
+[13:20:33] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_SERVICE1...
+[13:20:33] [WARN]   ⚠ Questionnaire not found for slug 'emr-service1', skipping...
+[13:20:33] [WARN] SKIP: No responses generated for SSMMHOS.EMR_SERVICE1
+<<< FINISHED TABLE [17/30]: SSMMHOS.EMR_SERVICE1
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [18/30]: SSMMEMR.EMR_VITAL_SIGNS
+======================================================================
+[13:20:33] [INFO] Table: SSMMEMR.EMR_VITAL_SIGNS
+[13:20:33] [INFO] Expected rows: 101,071
+[13:20:33] [INFO] FETCH: Querying source database for SSMMEMR.EMR_VITAL_SIGNS...
+[13:20:33] [INFO] FETCH: ✓ Got 101,071 rows in 0.4s
+[13:20:33] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.EMR_VITAL_SIGNS...
+[13:20:33] [WARN]   ⚠ Questionnaire not found for slug 'emr-vital-signs', skipping...
+[13:20:33] [WARN] SKIP: No responses generated for SSMMEMR.EMR_VITAL_SIGNS
+<<< FINISHED TABLE [18/30]: SSMMEMR.EMR_VITAL_SIGNS
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [19/30]: SSMMHOS.EMR_VITAL_SIGNS
+======================================================================
+[13:20:33] [INFO] Table: SSMMHOS.EMR_VITAL_SIGNS
+[13:20:33] [INFO] Expected rows: 1,884
+[13:20:33] [INFO] FETCH: Querying source database for SSMMHOS.EMR_VITAL_SIGNS...
+[13:20:33] [INFO] FETCH: ✓ Got 1,884 rows in 0.0s
+[13:20:33] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.EMR_VITAL_SIGNS...
+[13:20:33] [WARN]   ⚠ Questionnaire not found for slug 'emr-vital-signs', skipping...
+[13:20:33] [WARN] SKIP: No responses generated for SSMMHOS.EMR_VITAL_SIGNS
+<<< FINISHED TABLE [19/30]: SSMMHOS.EMR_VITAL_SIGNS
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [20/30]: SSMMEMR.FOLLOWUP_ADVICE
+======================================================================
+[13:20:33] [INFO] Table: SSMMEMR.FOLLOWUP_ADVICE
+[13:20:33] [INFO] Expected rows: 126,441
+[13:20:33] [INFO] FETCH: Querying source database for SSMMEMR.FOLLOWUP_ADVICE...
+[13:20:34] [INFO] FETCH: ✓ Got 126,441 rows in 0.6s
+[13:20:34] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.FOLLOWUP_ADVICE...
+[13:20:34] [WARN]   ⚠ Questionnaire not found for slug 'followup-advice', skipping...
+[13:20:34] [WARN] SKIP: No responses generated for SSMMEMR.FOLLOWUP_ADVICE
+<<< FINISHED TABLE [20/30]: SSMMEMR.FOLLOWUP_ADVICE
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [21/30]: SSMMEMR.GENRAL_SYS_EXM
+======================================================================
+[13:20:34] [INFO] Table: SSMMEMR.GENRAL_SYS_EXM
+[13:20:34] [INFO] Expected rows: 70,257
+[13:20:34] [INFO] FETCH: Querying source database for SSMMEMR.GENRAL_SYS_EXM...
+[13:20:34] [INFO] FETCH: ✓ Got 70,257 rows in 0.3s
+[13:20:34] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.GENRAL_SYS_EXM...
+[13:20:34] [WARN]   ⚠ Questionnaire not found for slug 'genral-sys-exm', skipping...
+[13:20:34] [WARN] SKIP: No responses generated for SSMMEMR.GENRAL_SYS_EXM
+<<< FINISHED TABLE [21/30]: SSMMEMR.GENRAL_SYS_EXM
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [22/30]: SSMMHOS.MEDICAL_RECORDS
+======================================================================
+[13:20:34] [INFO] Table: SSMMHOS.MEDICAL_RECORDS
+[13:20:34] [INFO] Expected rows: 4,419
+[13:20:34] [INFO] FETCH: Querying source database for SSMMHOS.MEDICAL_RECORDS...
+[13:20:34] [INFO] FETCH: ✓ Got 4,419 rows in 0.0s
+[13:20:34] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.MEDICAL_RECORDS...
+[13:20:34] [WARN]   ⚠ Questionnaire not found for slug 'medical-records', skipping...
+[13:20:34] [WARN] SKIP: No responses generated for SSMMHOS.MEDICAL_RECORDS
+<<< FINISHED TABLE [22/30]: SSMMHOS.MEDICAL_RECORDS
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [23/30]: SSMMEMR.OUTSIDE_INVESTIGATION
+======================================================================
+[13:20:34] [INFO] Table: SSMMEMR.OUTSIDE_INVESTIGATION
+[13:20:34] [INFO] Expected rows: 77,054
+[13:20:34] [INFO] FETCH: Querying source database for SSMMEMR.OUTSIDE_INVESTIGATION...
+[13:20:34] [INFO] FETCH: ✓ Got 77,054 rows in 0.3s
+[13:20:34] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.OUTSIDE_INVESTIGATION...
+[13:20:34] [WARN]   ⚠ Questionnaire not found for slug 'outside-investigation', skipping...
+[13:20:34] [WARN] SKIP: No responses generated for SSMMEMR.OUTSIDE_INVESTIGATION
+<<< FINISHED TABLE [23/30]: SSMMEMR.OUTSIDE_INVESTIGATION
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [24/30]: SSMMEMR.PASTFAMILYHISTORY
+======================================================================
+[13:20:34] [INFO] Table: SSMMEMR.PASTFAMILYHISTORY
+[13:20:34] [INFO] Expected rows: 47,700
+[13:20:34] [INFO] FETCH: Querying source database for SSMMEMR.PASTFAMILYHISTORY...
+[13:20:35] [INFO] FETCH: ✓ Got 47,700 rows in 0.2s
+[13:20:35] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.PASTFAMILYHISTORY...
+[13:20:35] [WARN]   ⚠ Questionnaire not found for slug 'pastfamilyhistory', skipping...
+[13:20:35] [WARN] SKIP: No responses generated for SSMMEMR.PASTFAMILYHISTORY
+<<< FINISHED TABLE [24/30]: SSMMEMR.PASTFAMILYHISTORY
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [25/30]: SSMMEMR.PATIENT_ALLERGY
+======================================================================
+[13:20:35] [INFO] Table: SSMMEMR.PATIENT_ALLERGY
+[13:20:35] [INFO] Expected rows: 9,582
+[13:20:35] [INFO] FETCH: Querying source database for SSMMEMR.PATIENT_ALLERGY...
+[13:20:35] [INFO] FETCH: ✓ Got 9,582 rows in 0.0s
+[13:20:35] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.PATIENT_ALLERGY...
+[13:20:35] [WARN]   ⚠ Questionnaire not found for slug 'patient-allergy', skipping...
+[13:20:35] [WARN] SKIP: No responses generated for SSMMEMR.PATIENT_ALLERGY
+<<< FINISHED TABLE [25/30]: SSMMEMR.PATIENT_ALLERGY
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [26/30]: SSMMHOS.PATIENT_ALLERGY
+======================================================================
+[13:20:35] [INFO] Table: SSMMHOS.PATIENT_ALLERGY
+[13:20:35] [INFO] Expected rows: 7
+[13:20:35] [INFO] FETCH: Querying source database for SSMMHOS.PATIENT_ALLERGY...
+[13:20:35] [INFO] FETCH: ✓ Got 7 rows in 0.0s
+[13:20:35] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.PATIENT_ALLERGY...
+[13:20:35] [WARN]   ⚠ Questionnaire not found for slug 'patient-allergy', skipping...
+[13:20:35] [WARN] SKIP: No responses generated for SSMMHOS.PATIENT_ALLERGY
+<<< FINISHED TABLE [26/30]: SSMMHOS.PATIENT_ALLERGY
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [27/30]: SSMMEMR.PATIENT_DATA_TRANS
+======================================================================
+[13:20:35] [INFO] Table: SSMMEMR.PATIENT_DATA_TRANS
+[13:20:35] [INFO] Expected rows: 36,138
+[13:20:35] [INFO] FETCH: Querying source database for SSMMEMR.PATIENT_DATA_TRANS...
+[13:20:35] [INFO] FETCH: ✓ Got 36,138 rows in 0.1s
+[13:20:35] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.PATIENT_DATA_TRANS...
+[13:20:35] [WARN]   ⚠ Questionnaire not found for slug 'patient-data-trans', skipping...
+[13:20:35] [WARN] SKIP: No responses generated for SSMMEMR.PATIENT_DATA_TRANS
+<<< FINISHED TABLE [27/30]: SSMMEMR.PATIENT_DATA_TRANS
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [28/30]: SSMMHOS.PATIENT_REMARKS
+======================================================================
+[13:20:35] [INFO] Table: SSMMHOS.PATIENT_REMARKS
+[13:20:35] [INFO] Expected rows: 522
+[13:20:35] [INFO] FETCH: Querying source database for SSMMHOS.PATIENT_REMARKS...
+[13:20:35] [INFO] FETCH: ✓ Got 522 rows in 0.0s
+[13:20:35] [INFO] GENERATE: Creating questionnaire responses for SSMMHOS.PATIENT_REMARKS...
+[13:20:35] [WARN]   ⚠ Questionnaire not found for slug 'patient-remarks', skipping...
+[13:20:35] [WARN] SKIP: No responses generated for SSMMHOS.PATIENT_REMARKS
+<<< FINISHED TABLE [28/30]: SSMMHOS.PATIENT_REMARKS
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [29/30]: SSMMEMR.PRESENT_COMPLAINT
+======================================================================
+[13:20:35] [INFO] Table: SSMMEMR.PRESENT_COMPLAINT
+[13:20:35] [INFO] Expected rows: 234,386
+[13:20:35] [INFO] FETCH: Querying source database for SSMMEMR.PRESENT_COMPLAINT...
+[13:20:35] [INFO] FETCH: ✓ Got 234,386 rows in 0.7s
+[13:20:35] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.PRESENT_COMPLAINT...
+[13:20:35] [WARN]   ⚠ Questionnaire not found for slug 'present-complaint', skipping...
+[13:20:35] [WARN] SKIP: No responses generated for SSMMEMR.PRESENT_COMPLAINT
+<<< FINISHED TABLE [29/30]: SSMMEMR.PRESENT_COMPLAINT
+----------------------------------------------------------------------
+
+======================================================================
+>>> STARTING TABLE [30/30]: SSMMEMR.PROCEDURE_POSTOP
+======================================================================
+[13:20:35] [INFO] Table: SSMMEMR.PROCEDURE_POSTOP
+[13:20:35] [INFO] Expected rows: 39,930
+[13:20:35] [INFO] FETCH: Querying source database for SSMMEMR.PROCEDURE_POSTOP...
+[13:20:36] [INFO] FETCH: ✓ Got 39,930 rows in 0.2s
+[13:20:36] [INFO] GENERATE: Creating questionnaire responses for SSMMEMR.PROCEDURE_POSTOP...
+[13:20:36] [WARN]   ⚠ Questionnaire not found for slug 'procedure-postop', skipping...
+[13:20:36] [WARN] SKIP: No responses generated for SSMMEMR.PROCEDURE_POSTOP
+<<< FINISHED TABLE [30/30]: SSMMEMR.PROCEDURE_POSTOP
+----------------------------------------------------------------------
+
+======================================================================
+MIGRATION SUMMARY
+======================================================================
+[13:20:36] [INFO] Duration: 15.8s
+[13:20:36] [INFO] Tables processed: 0 successful, 30 failed
+[13:20:36] [INFO] Total rows: 0
+[13:20:36] [INFO] Total responses: 0
+[13:20:36] [INFO] Duplicates skipped: 0
+[13:20:36] [INFO] Output files: 0 (merged from both schemas)
+
+Failed tables:
+  - SSMMEMR.DISCHARGE3_MED
+  - SSMMHOS.DISCHARGE3_MED
+  - SSMMEMR.EMR_CKEDITOR
+  - SSMMHOS.EMR_CKEDITOR
+  - SSMMEMR.EMR_DET
+  - SSMMHOS.EMR_DET
+  - SSMMEMR.EMR_DIAGNOSIS
+  - SSMMEMR.EMR_MEDICIN1
+  - SSMMHOS.EMR_MEDICIN1
+  - SSMMEMR.EMR_MEDICIN2
+  - SSMMHOS.EMR_MEDICIN2
+  - SSMMEMR.EMR_REFERENCE
+  - SSMMHOS.EMR_REFERENCE
+  - SSMMEMR.EMR_SERVICE
+  - SSMMHOS.EMR_SERVICE
+  - SSMMEMR.EMR_SERVICE1
+  - SSMMHOS.EMR_SERVICE1
+  - SSMMEMR.EMR_VITAL_SIGNS
+  - SSMMHOS.EMR_VITAL_SIGNS
+  - SSMMEMR.FOLLOWUP_ADVICE
+  - SSMMEMR.GENRAL_SYS_EXM
+  - SSMMHOS.MEDICAL_RECORDS
+  - SSMMEMR.OUTSIDE_INVESTIGATION
+  - SSMMEMR.PASTFAMILYHISTORY
+  - SSMMEMR.PATIENT_ALLERGY
+  - SSMMHOS.PATIENT_ALLERGY
+  - SSMMEMR.PATIENT_DATA_TRANS
+  - SSMMHOS.PATIENT_REMARKS
+  - SSMMEMR.PRESENT_COMPLAINT
+  - SSMMEMR.PROCEDURE_POSTOP
+
+======================================================================
+[13:20:36] [INFO] Migration completed!
+======================================================================

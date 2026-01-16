@@ -1,0 +1,425 @@
+# Source Metadata for Questionnaire Responses Migration
+# This describes the source clinical data tables and their structure
+# Used as context, not as truth - must be validated against actual DB
+
+source:
+  schema: 
+    - SSMMEMR  # EMR schema (clinical data)
+    - SSMMHOS  # Hospital schema (clinical data)
+  database_type: Oracle
+  
+  # Key Understanding: Encounter ID
+  # OP_REGNO is ALWAYS the Encounter ID
+  # - OP_REGNO from SSMMHOS.OP_REG_MST is the encounter ID for all encounters (both OP and IP)
+  # - If an encounter is inpatient, there will be a corresponding IPREG row with IPREG.OPREGNO = OP_REGNO
+  # - The encounter ID in emr_encounter is always OP_REGNO, regardless of whether it's OP or IP
+  
+  clinical_data_tables:
+    # SSMMEMR Schema Clinical Data Tables (18 tables)
+    - name: EMR_VITAL_SIGNS
+      schema: SSMMEMR
+      description: Vital signs measurements
+      row_count: 101071
+      primary_key: ROWID
+      encounter_linking:
+        strategy: direct_op_regno
+        attribute: OP_REGNO
+        fallback: date_based
+        date_column: VITAL_SIGNS
+      patient_link: OP_NO
+      
+    - name: PRESENT_COMPLAINT
+      schema: SSMMEMR
+      description: Presenting complaints
+      row_count: 234386
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: A_DATE
+        date_column: A_DATE
+        requires_patient_match: true  # CRITICAL: Must match both OP_NO and date
+      patient_link: OP_NO
+      
+    - name: EMR_DIAGNOSIS
+      schema: SSMMEMR
+      description: Diagnosis records
+      row_count: 90340
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: A_DATE
+        date_column: A_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_CKEDITOR
+      schema: SSMMEMR
+      description: Clinical notes (CKEditor content)
+      row_count: 81048
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: E_DATE
+        date_column: E_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_MEDICIN1
+      schema: SSMMEMR
+      description: Medication records (primary)
+      row_count: 229855
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EDATE
+        date_column: EDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_MEDICIN2
+      schema: SSMMEMR
+      description: Medication records (secondary)
+      row_count: 894191
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EMDATE
+        date_column: EMDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_DET
+      schema: SSMMEMR
+      description: EMR details
+      row_count: 244694
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EDATE
+        date_column: EDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      notes: May have no clinical columns - needs validation
+      
+    - name: EMR_SERVICE
+      schema: SSMMEMR
+      description: EMR services
+      row_count: 13065
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EMR_DATE
+        date_column: EMR_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_SERVICE1
+      schema: SSMMEMR
+      description: EMR services (variant)
+      row_count: 9137
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EDATE
+        date_column: EDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      notes: May have only system fields - needs validation
+      
+    - name: EMR_REFERENCE
+      schema: SSMMEMR
+      description: Reference records
+      row_count: 461
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: REFFERENCE_DATE
+        date_column: REFFERENCE_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: FOLLOWUP_ADVICE
+      schema: SSMMEMR
+      description: Follow-up advice
+      row_count: 126441
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: A_DATE
+        date_column: A_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: GENRAL_SYS_EXM
+      schema: SSMMEMR
+      description: General system examination
+      row_count: 70257
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: A_DATE
+        date_column: A_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: PATIENT_ALLERGY
+      schema: SSMMEMR
+      description: Patient allergies
+      row_count: 9582
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EMDATE
+        date_column: EMDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: OUTSIDE_INVESTIGATION
+      schema: SSMMEMR
+      description: Outside investigations
+      row_count: 77054
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: A_DATE
+        date_column: A_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: PASTFAMILYHISTORY
+      schema: SSMMEMR
+      description: Past and family history
+      row_count: 47700
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: E_DATE
+        date_column: E_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: PROCEDURE_POSTOP
+      schema: SSMMEMR
+      description: Post-operative procedures
+      row_count: 39930
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: A_DATE
+        date_column: A_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: PATIENT_DATA_TRANS
+      schema: SSMMEMR
+      description: Patient data transactions
+      row_count: 36138
+      primary_key: ROWID
+      encounter_linking:
+        strategy: needs_analysis
+        attribute: APPOINTMENT_SEQ
+        notes: May link to appointment/visit - needs analysis
+      patient_link: OP_NO
+      
+    - name: DISCHARGE3_MED
+      schema: SSMMEMR
+      description: Discharge medications
+      row_count: 7
+      primary_key: ROWID
+      encounter_linking:
+        strategy: needs_analysis
+        attribute: DISCHARGE1NO, DISCHARGE3NO
+        notes: Needs analysis of DISCHARGE tables to map to encounter
+      patient_link: OP_NO
+      
+    # SSMMHOS Schema Clinical Data Tables (12 tables)
+    - name: EMR_VITAL_SIGNS
+      schema: SSMMHOS
+      description: Vital signs measurements
+      row_count: 1884
+      primary_key: ROWID
+      encounter_linking:
+        strategy: direct_op_regno
+        attribute: OP_REGNO
+        fallback: date_based
+        date_column: VITAL_SIGNS
+      patient_link: OP_NO
+      
+    - name: EMR_CKEDITOR
+      schema: SSMMHOS
+      description: Clinical notes (CKEditor content)
+      row_count: 5700
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: E_DATE
+        date_column: E_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_MEDICIN1
+      schema: SSMMHOS
+      description: Medication records
+      row_count: 329088
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EDATE
+        date_column: EDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_MEDICIN2
+      schema: SSMMHOS
+      description: Medication records (variant)
+      row_count: 1932589
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EMDATE
+        date_column: EMDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_DET
+      schema: SSMMHOS
+      description: EMR details
+      row_count: 10365
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EDATE
+        date_column: EDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_SERVICE
+      schema: SSMMHOS
+      description: EMR services
+      row_count: 7363
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EMR_DATE
+        date_column: EMR_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: EMR_SERVICE1
+      schema: SSMMHOS
+      description: EMR services (variant)
+      row_count: 4723
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EDATE
+        date_column: EDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: PATIENT_ALLERGY
+      schema: SSMMHOS
+      description: Patient allergies
+      row_count: 7
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: EMDATE
+        date_column: EMDATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: PATIENT_REMARKS
+      schema: SSMMHOS
+      description: Patient remarks
+      row_count: 522
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: CREATE_DATE
+        date_column: CREATE_DATE
+        requires_patient_match: true
+        fallback_to_patient_level: true
+      patient_link: OP_NO
+      
+    - name: MEDICAL_RECORDS
+      schema: SSMMHOS
+      description: Medical records
+      row_count: 4419
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: OP_REG_DATE (for OP), CHART_DATE (for IP)
+        date_column: OP_REG_DATE, CHART_DATE
+        requires_patient_match: true
+        notes: Can have both OP_NO and IP_NO - use appropriate date column
+      patient_link: OP_NO, IP_NO
+      
+    - name: EMR_REFERENCE
+      schema: SSMMHOS
+      description: Reference records
+      row_count: 3
+      primary_key: ROWID
+      encounter_linking:
+        strategy: date_based
+        attribute: REFFERENCE_DATE
+        date_column: REFFERENCE_DATE
+        requires_patient_match: true
+      patient_link: OP_NO
+      
+    - name: DISCHARGE3_MED
+      schema: SSMMHOS
+      description: Discharge medications
+      row_count: 1
+      primary_key: ROWID
+      encounter_linking:
+        strategy: needs_analysis
+        attribute: DISCHARGE1NO, DISCHARGE3NO
+        notes: Needs analysis of DISCHARGE tables to map to encounter
+      patient_link: OP_NO
+      
+  relationships:
+    # Patient Linking
+    - source: Clinical Data Tables.OP_NO
+      target: OP_MASTER.OP_NO
+      description: All clinical data tables link to patients via OP_NO
+      join: Clinical_Table.OP_NO = OP_MASTER.OP_NO
+      
+    # Encounter Linking - Direct OP_REGNO
+    - source: EMR_VITAL_SIGNS.OP_REGNO
+      target: OP_REG_MST.OP_REGNO
+      description: Direct link to encounter (OP_REGNO is the encounter ID)
+      join: EMR_VITAL_SIGNS.OP_REGNO = OP_REG_MST.OP_REGNO
+      applicable_tables:
+        - SSMMEMR.EMR_VITAL_SIGNS
+        - SSMMHOS.EMR_VITAL_SIGNS
+      
+    # Encounter Linking - Date-Based Matching
+    - source: Clinical Data Tables.date_column
+      target: OP_REG_MST.RE_REGDATE
+      description: Match by patient (OP_NO) and date
+      join_logic: |
+        1. Match patient: Clinical_Table.OP_NO = OP_REG_MST.OP_NO
+        2. Match date: Clinical_Table.date_column = OP_REG_MST.RE_REGDATE
+        3. CRITICAL: Both conditions must match
+      applicable_tables:
+        - All tables with date_based strategy
+      
+  domain_semantics:
+    - Each clinical data table represents observations/examinations/procedures captured during patient care
+    - Each table should become a Questionnaire (defining the structure)
+    - Each row in a clinical data table should become a QuestionnaireResponse (storing the data)
+    - Clinical data is linked to patients via OP_NO
+    - Clinical data is linked to encounters via:
+      - Direct OP_REGNO link (when available)
+      - Date-based matching with patient verification (when no direct link)
+      - Patient-level only (when no encounter found)
+      
+  identifier_mapping:
+    - identifier: OP_NO
+      description: "Maps to Patient (via external_id: uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}'))"
+    - identifier: OP_REGNO
+      description: "Maps to Encounter ID directly (OP_REGNO is the encounter ID)"
+    - identifier: Date columns
+      description: "Used for date-based matching with patient verification"
+

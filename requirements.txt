@@ -1,0 +1,17 @@
+# MCP Server Dependencies
+mcp>=1.0.0
+python-dotenv>=1.0.0
+pyyaml>=6.0.0
+
+# Database Drivers (install only what you need)
+# Oracle (uses thin mode - no Instant Client required)
+oracledb>=3.0.0
+
+# PostgreSQL
+psycopg2-binary>=2.9.9
+
+# MySQL
+pymysql>=1.1.0
+
+# SQLite (included in Python standard library, no install needed)
+

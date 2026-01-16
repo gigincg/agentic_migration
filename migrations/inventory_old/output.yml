@@ -1,0 +1,236 @@
+output:
+  product_knowledge:
+    description: Master product knowledge - defines what a product is (medication, consumable, etc.)
+    fields:
+      - name: slug
+        type: string
+        description: Unique slug identifier for the product knowledge
+        required: true
+        constraints:
+          - unique: true
+      - name: alternate_identifier
+        type: string
+        description: Alternate identifier (e.g., HSN code, manufacturer code)
+        required: false
+      - name: status
+        type: string
+        description: Status of the product knowledge (draft, active, retired, unknown)
+        required: true
+        enum: [draft, active, retired, unknown]
+      - name: product_type
+        type: string
+        description: Type of product (medication, nutritional_product, consumable)
+        required: true
+        enum: [medication, nutritional_product, consumable]
+      - name: code
+        type: object
+        description: Coding system for the product (system, version, code, display)
+        required: false
+        structure:
+          system: string | null
+          version: string | null
+          code: string
+          display: string | null
+      - name: name
+        type: string
+        description: Primary name of the product
+        required: true
+        constraints:
+          - not_empty: true
+      - name: names
+        type: array
+        description: Additional names (trade names, aliases, etc.)
+        required: false
+        item_structure:
+          name_type: string  # trade_name, alias, original_name, preferred
+          name: string
+      - name: base_unit
+        type: object
+        description: Base unit of measurement (UCUM code)
+        required: true
+        structure:
+          system: string
+          code: string
+          display: string | null
+      - name: storage_guidelines
+        type: array
+        description: Storage and stability guidelines
+        required: false
+        item_structure:
+          note: string
+          stability_duration:
+            value: number
+            unit: string
+      - name: definitional
+        type: object
+        description: Product definition details (dosage form, ingredients, nutrients, etc.)
+        required: false
+        structure:
+          dosage_form: object | null  # Coding
+          intended_routes: array  # List of Coding
+          ingredients: array  # List of ProductIngredient
+          nutrients: array  # List of ProductNutrient
+          drug_characteristic: array  # List of DrugCharacteristic
+      - name: category
+        type: string
+        description: Resource category slug (optional)
+        required: false
+
+  products:
+    description: Product instances with batch and expiration information
+    fields:
+      - name: id
+        type: string
+        description: External UUID identifier
+        required: true
+        constraints:
+          - unique: true
+      - name: product_knowledge_slug
+        type: string
+        description: Reference to product knowledge slug
+        required: true
+      - name: status
+        type: string
+        description: Status of the product (active, inactive, entered_in_error)
+        required: true
+        enum: [active, inactive, entered_in_error]
+      - name: product_type
+        type: string
+        description: Type of product (medication, nutritional_product, consumable)
+        required: true
+        enum: [medication, nutritional_product, consumable]
+      - name: batch
+        type: object
+        description: Batch information
+        required: false
+        structure:
+          lot_number: string | null
+      - name: expiration_date
+        type: string
+        description: ISO 8601 datetime for expiration
+        required: false
+        format: datetime
+      - name: extensions
+        type: object
+        description: Additional metadata (JSON object)
+        required: true
+        default: {}
+      - name: charge_item_definition_slug
+        type: string
+        description: Reference to charge item definition slug (optional)
+        required: false
+
+  inventory_items:
+    description: Stock tracking for products at specific locations
+    fields:
+      - name: id
+        type: string
+        description: External UUID identifier
+        required: true
+        constraints:
+          - unique: true
+      - name: product_id
+        type: string
+        description: Reference to product external_id
+        required: true
+      - name: location_id
+        type: string
+        description: Reference to facility location external_id
+        required: true
+      - name: status
+        type: string
+        description: Status of inventory item (active, inactive, entered_in_error)
+        required: true
+        enum: [active, inactive, entered_in_error]
+      - name: net_content
+        type: number
+        description: Current stock quantity (calculated from deliveries and dispenses)
+        required: true
+        default: 0.0
+        constraints:
+          - min: 0
+
+  charge_item_definitions:
+    description: Pricing definitions with tax and price components
+    fields:
+      - name: slug
+        type: string
+        description: Unique slug identifier for the charge item definition
+        required: true
+        constraints:
+          - unique: true
+      - name: version
+        type: number
+        description: Version number of the definition
+        required: true
+        default: 1
+      - name: status
+        type: string
+        description: Status (draft, active, retired)
+        required: true
+        enum: [draft, active, retired]
+      - name: title
+        type: string
+        description: Title/name of the charge item definition
+        required: true
+        constraints:
+          - not_empty: true
+      - name: derived_from_uri
+        type: string
+        description: URI reference to source definition
+        required: false
+      - name: description
+        type: string
+        description: Detailed description
+        required: false
+      - name: purpose
+        type: string
+        description: Purpose of the charge item
+        required: false
+      - name: price_components
+        type: array
+        description: List of price components (surcharge, discount, tax, informational)
+        required: true
+        item_structure:
+          monetary_component_type: string  # surcharge, discount, tax, informational
+          code: object | null  # Coding (system, version, code, display)
+          factor: number | null  # Percentage or multiplier
+          amount: number | null  # Fixed amount
+          conditions: array  # List of evaluator conditions (optional)
+          title: string  # Title for the component (in definition)
+        constraints:
+          - No duplicate codes for same component type
+          - Base component not allowed in definition (only in charge items)
+          - Either factor or amount must be present (not both)
+      - name: category
+        type: string
+        description: Resource category slug (optional)
+        required: false
+
+  relationships:
+    - type: foreign_key
+      from: products
+      from_field: product_knowledge_slug
+      to: product_knowledge
+      to_field: slug
+      description: Products reference product knowledge
+    
+    - type: foreign_key
+      from: products
+      from_field: charge_item_definition_slug
+      to: charge_item_definitions
+      to_field: slug
+      description: Products can reference charge item definitions
+    
+    - type: foreign_key
+      from: inventory_items
+      from_field: product_id
+      to: products
+      to_field: id
+      description: Inventory items reference products
+    
+    - type: composite_unique
+      entity: inventory_items
+      fields: [product_id, location_id]
+      description: One inventory item per product-location combination
+

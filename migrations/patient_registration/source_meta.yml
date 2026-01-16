@@ -1,0 +1,95 @@
+# Source Metadata for Patient Registration Migration
+# This describes the source tables and their structure
+# Used as context, not as truth - must be validated against actual DB
+#
+# Data Status Summary:
+# - Main table: OP_MASTER (304,922 rows)
+# - This migration handles only patient demographic data
+
+source:
+  schema: 
+    - SSMMHOS  # Hospital schema (main patient data)
+  database_type: Oracle
+  
+  tables:
+    # Main Patient Master Table
+    - name: OP_MASTER
+      schema: SSMMHOS
+      description: Outpatient master table - main patient demographics
+      primary_key: OP_NO
+      row_count: 304922
+      has_data: true
+      
+      relevant_columns:
+        - OP_NO: Patient number (NUMBER, NOT NULL) - primary key, maps to external_id
+        - OP_NAME: Patient name (VARCHAR2(50), NOT NULL) - maps to Patient.name
+        - OP_SEX: Gender (CHAR(1)) - maps to Patient.gender
+        - OP_AGE: Age in years (NUMBER) - used to calculate year_of_birth
+        - AGE_DAYS: Age in days (NUMBER) - for infants
+        - AGE_MONTHS: Age in months (NUMBER) - for children
+        - DOB_APROX: Approximate date of birth (DATE) - maps to Patient.date_of_birth
+        - OP_ADDR1: Address line 1 (VARCHAR2(200)) - maps to Patient.address
+        - OP_ADDR2: Address line 2 (VARCHAR2(80))
+        - OP_ADDR3: Address line 3 (VARCHAR2(80))
+        - PHONE: Phone number (VARCHAR2(50)) - maps to Patient.phone_number
+        - MOBILE: Mobile number (NUMBER) - alternative phone
+        - PIN: Pincode (NUMBER) - maps to Patient.pincode
+        - MARITAL_STATUS: Marital status (CHAR(1)) - maps to Patient.marital_status
+        - BLOOD_GROUP: Blood group (VARCHAR2(10)) - maps to Patient.blood_group
+        - EMAIL: Email address (VARCHAR2(100))
+        - REG_DATE: Registration date (DATE) - used for created_date
+        - OLD_OPNO: Old OP number (VARCHAR2(10)) - for identifier mapping
+        - ABHA_NO: ABHA number (VARCHAR2(50)) - health identifier
+        - KHID: KHID identifier (VARCHAR2(50))
+        
+      ignored_columns:
+        - COMPANYCODE, CHRMSEQ, CHRACSEQ: Internal system fields
+        - CANCEL, DISCARD_CHART: Status flags (may be relevant for filtering)
+        - DO_CODE, REL_CODE, CO_CODE: Reference codes (may need lookup)
+        - PHOTO, RACK, MLCNO: Physical storage references
+        - WIFE_OPNO, PARENT_OPNO: Relationship references
+        - CARD_ISSUE_DT, DISCARD_USER, DISCARD_TIME: Administrative fields
+        - CASUALITY_PATIENT, SEND_SMS: Feature flags
+        - PASSPORT_NO, VISA_NO, etc.: Foreign patient specific fields
+        
+  relationships:
+    # Patient Registration is a standalone migration
+    # No joins required - single table extraction
+    - OP_MASTER: Standalone patient master table
+      description: Each row represents one patient
+      join: None (single table)
+      
+  constraints:
+    - OP_NO is unique in OP_MASTER
+    - OP_NAME is NOT NULL
+    
+  domain_semantics:
+    - OP_MASTER: Master patient record (one per patient)
+    - Each row in OP_MASTER becomes one Patient record in target
+    
+  identifier_mapping:
+    - OP_NO: Source primary key
+      target_usage: Used to generate deterministic external_id (UUID) for Patient
+      generation_function: uuid.uuid5(uuid.NAMESPACE_OID, f"patient-{OP_NO}")
+      lookup_key: external_id will be used by encounters migration to link encounters to patients
+      
+  gender_mapping:
+    - "'M' or '1' -> 'male'"
+    - "'F' or '2' -> 'female'"
+    - "'T' or '3' -> 'transgender'"
+    - "Other -> 'other' or 'non_binary'"
+    
+  data_status:
+    tables_with_data:
+      - schema: SSMMHOS
+        table: OP_MASTER
+        row_count: 304922
+        purpose: Patient demographics
+        
+    summary:
+      total_patient_records: 304922
+      note: "This migration creates Patient records only. Encounters are handled in a separate migration."
+
+
+
+

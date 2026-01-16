@@ -1,0 +1,98 @@
+# Source Mapping - Final mapping used in the migration
+# This is a post-analysis artifact documenting the actual mapping
+
+mapping:
+  account_groups:
+    source_table: SSMMAC.ACCOUNTTYPE (with aggregated data from ACCOUNTS)
+    
+    field_mappings:
+      group_name:
+        source: ACCOUNTTYPE.ACCOUNTTYPEDESC
+        transformation: trim whitespace
+        type: string
+        
+      code_prefix_start:
+        source: calculated from ACCOUNTS
+        calculation: |
+          SELECT 
+            at.ACCOUNTTYPE,
+            MIN(a.ACCOUNTCODE) as code_prefix_start
+          FROM SSMMAC.ACCOUNTTYPE at
+          LEFT JOIN SSMMAC.ACCOUNTS a ON at.ACCOUNTTYPE = a.ACCOUNTTYPE
+          GROUP BY at.ACCOUNTTYPE
+        transformation: 
+          - If no accounts exist for a type, use NULL or 0
+          - Handle NULL values appropriately
+        type: number
+        
+      code_prefix_end:
+        source: calculated from ACCOUNTS
+        calculation: |
+          SELECT 
+            at.ACCOUNTTYPE,
+            MAX(a.ACCOUNTCODE) as code_prefix_end
+          FROM SSMMAC.ACCOUNTTYPE at
+          LEFT JOIN SSMMAC.ACCOUNTS a ON at.ACCOUNTTYPE = a.ACCOUNTTYPE
+          GROUP BY at.ACCOUNTTYPE
+        transformation: 
+          - If no accounts exist for a type, use NULL or 0
+          - Handle NULL values appropriately
+        type: number
+        
+  accounts:
+    source_table: SSMMAC.ACCOUNTS
+    
+    field_mappings:
+      code:
+        source: ACCOUNTS.ACCOUNTCODE
+        transformation: none
+        type: number
+        
+      name:
+        source: ACCOUNTS.DESCRIPTION
+        transformation: trim whitespace
+        type: string
+        
+      opening_balance:
+        source: calculated from LEDGER2
+        calculation: |
+          SELECT 
+            ACCOUNTCODE,
+            COALESCE(SUM(DRAMOUNT), 0) - COALESCE(SUM(CRAMOUNT), 0) as opening_balance
+          FROM SSMMAC.LEDGER2 l2
+          WHERE l2.ACCOUNTCODE = ACCOUNTS.ACCOUNTCODE
+          GROUP BY ACCOUNTCODE
+        transformation: 
+          - If no transactions exist, default to 0
+          - Handle NULL values as 0
+        type: number
+        
+  filters:
+    accounts:
+      - Only include accounts where ISACTIVE != 'N' (or ISACTIVE IS NULL)
+      - Consider filtering by COMPANYCODE if multiple companies exist
+      
+    account_groups:
+      - Include all account types from ACCOUNTTYPE table
+      - Filter out types with no accounts (code_prefix_start/end will be NULL)
+      
+  joins:
+    - type: left_outer
+      from: ACCOUNTS
+      to: LEDGER2
+      on: ACCOUNTS.ACCOUNTCODE = LEDGER2.ACCOUNTCODE
+      purpose: Calculate opening balances
+      
+    - type: left_outer
+      from: ACCOUNTTYPE
+      to: ACCOUNTS
+      on: ACCOUNTTYPE.ACCOUNTTYPE = ACCOUNTS.ACCOUNTTYPE
+      purpose: Calculate code prefix ranges
+      
+  notes:
+    - "Code prefix logic: Currently using MIN/MAX ACCOUNTCODE per ACCOUNTTYPE"
+    - "This creates overlapping ranges (e.g., GN: 1-352844 includes all other types)"
+    - "Alternative interpretations: Code prefixes might be based on numeric patterns (e.g., accounts starting with 344), Groups might be hierarchical based on PREACCOUNTCODE, Groups might be defined differently in business logic"
+    - "Opening balance calculation may need to consider: Year boundaries (YEARCODE), Transaction dates (LEDGERDATE), Cancelled transactions (check ISCANCEL in LEDGER1)"
+    - "Final implementation may require date-based filtering for 'opening' balance definition"
+

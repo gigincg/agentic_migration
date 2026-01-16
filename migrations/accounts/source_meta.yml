@@ -1,0 +1,81 @@
+# Source Metadata for Accounts Migration
+# This describes the source tables and their structure
+# Used as context, not as truth - must be validated against actual DB
+
+source:
+  schema: SSMMAC
+  database_type: Oracle
+  
+  tables:
+    - name: ACCOUNTS
+      description: Master table for account definitions
+      primary_key: ACCOUNTCODE
+      
+      relevant_columns:
+        - ACCOUNTCODE: Account code (NUMBER, NOT NULL) - maps to output.code
+        - DESCRIPTION: Account name/description (VARCHAR2(100), NOT NULL) - maps to output.name
+        - ACCOUNTTYPE: Account type code (CHAR(2), NOT NULL) - used for grouping
+        - ISACTIVE: Active flag (CHAR(1), nullable)
+        - COMPANYCODE: Company code (VARCHAR2(2), NOT NULL)
+        - PREACCOUNTCODE: Parent account code (NUMBER, nullable) - hierarchical relationship
+        
+      ignored_columns:
+        - SHORTDESC, ACTUALDESC: Alternative descriptions
+        - DEBITLIMIT, CREDITLIMIT, DEBITDAYS, CREDITDAYS: Business rules
+        - ADDRESS, PHONE, FAX, EMAIL, CONTACT: Contact information
+        - GST_NO, PAN_NO, STATE_CODE: Tax-related fields
+        - All other fields not needed for basic account export
+        
+    - name: ACCOUNTTYPE
+      description: Account type/group master table
+      primary_key: ACCOUNTTYPE
+      
+      relevant_columns:
+        - ACCOUNTTYPE: Account type code (VARCHAR2(2), NOT NULL) - e.g., 'GN', 'CH', 'CN'
+        - ACCOUNTTYPEDESC: Account type description (VARCHAR2) - maps to group_name
+        - COMPANYCODE: Company code (VARCHAR2(2), NOT NULL)
+        
+      notes:
+        - Each ACCOUNTTYPE represents an account group
+        - Code prefix ranges are calculated from MIN/MAX ACCOUNTCODE for each type
+        - Ranges may overlap (e.g., GN spans 1-352844 which includes other types)
+        
+    - name: LEDGER2
+      description: Transaction details with debit/credit amounts
+      purpose: Used to calculate opening balances
+      
+      relevant_columns:
+        - ACCOUNTCODE: Links to ACCOUNTS.ACCOUNTCODE
+        - DRAMOUNT: Debit amount (NUMBER)
+        - CRAMOUNT: Credit amount (NUMBER)
+        - YEARCODE: Financial year code (CHAR(4))
+        - LEDGERDATE: Transaction date (DATE)
+        
+      notes:
+        - Opening balance = SUM(DRAMOUNT) - SUM(CRAMOUNT) for transactions
+        - May need to filter by YEARCODE if multiple years exist
+        - Need to determine what constitutes "opening" balance
+
+  relationships:
+    - ACCOUNTS.ACCOUNTTYPE -> ACCOUNTTYPE.ACCOUNTTYPE (many-to-one)
+    - ACCOUNTS.ACCOUNTCODE -> LEDGER2.ACCOUNTCODE (one-to-many)
+    
+  constraints:
+    - ACCOUNTCODE is unique in ACCOUNTS
+    - ACCOUNTTYPE is unique in ACCOUNTTYPE
+    - Only active accounts (ISACTIVE != 'N' or ISACTIVE IS NULL) should be included?
+
+  domain_semantics:
+    - Accounts represent chart of accounts
+    - Account groups are defined by ACCOUNTTYPE (Bank, Cash, Counter, General, etc.)
+    - Code prefix ranges are derived from MIN/MAX ACCOUNTCODE for each type
+    - Opening balance represents the balance at the start of migration period
+    - Balance calculation depends on account type (assets vs liabilities have different sign conventions)
+    
+  code_prefix_logic:
+    - "Code prefix ranges are calculated as MIN(ACCOUNTCODE) and MAX(ACCOUNTCODE) for each ACCOUNTTYPE"
+    - "Note: Ranges may overlap significantly (e.g., GN includes almost all codes)"
+    - "This suggests accounts may belong to multiple groups or the grouping logic is hierarchical"
+    - "Alternative interpretation: Code prefixes might be based on numeric patterns (e.g., 344xxx)"
+    - "Action needed: Verify the actual grouping logic with business users"
+

@@ -1,0 +1,44 @@
+-- Target Database Schema for Encounters Migration
+-- This SQL file creates the target database tables, constraints, and indexes
+-- Execute this file to create the schema before loading migration data
+
+-- Table: emr_encounter
+-- Patient encounter/visit records (OP and IP)
+CREATE TABLE IF NOT EXISTS emr_encounter (
+    id INTEGER NOT NULL,
+    external_id UUID NOT NULL,
+    patient_id INTEGER NOT NULL,
+    facility_id INTEGER NOT NULL,
+    status VARCHAR(100) NOT NULL,
+    status_history JSONB DEFAULT '{}',
+    encounter_class VARCHAR(100) NOT NULL,
+    encounter_class_history JSONB DEFAULT '{}',
+    period JSONB DEFAULT '{}',
+    hospitalization JSONB DEFAULT '{}',
+    priority VARCHAR(100),
+    external_identifier VARCHAR(100),
+    created_date TIMESTAMP,
+    modified_date TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_encounter_patient FOREIGN KEY (patient_id) 
+        REFERENCES emr_patient(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_encounter_facility FOREIGN KEY (facility_id) 
+        REFERENCES facility_facility(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT chk_status_valid CHECK (status IN ('planned', 'arrived', 'triaged', 'in-progress', 'onleave', 'finished', 'cancelled')),
+    CONSTRAINT chk_encounter_class_valid CHECK (encounter_class IN ('ambulatory', 'emergency', 'field', 'home', 'inpatient', 'outpatient', 'pre-admission', 'virtual'))
+);
+
+-- Unique constraint on external_id
+CREATE UNIQUE INDEX IF NOT EXISTS idx_encounter_external_id ON emr_encounter(external_id);
+
+-- Index on patient_id for faster lookups
+CREATE INDEX IF NOT EXISTS idx_encounter_patient ON emr_encounter(patient_id);
+
+-- Note: emr_patient table should exist from patient_registration migration
+-- If it doesn't exist, you may need to run that migration first or create the table:
+-- CREATE TABLE IF NOT EXISTS emr_patient (
+--     id INTEGER NOT NULL PRIMARY KEY,
+--     external_id UUID NOT NULL UNIQUE,
+--     ...
+-- );
+

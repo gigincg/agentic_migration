@@ -1,0 +1,217 @@
+# Output Contract for Patient Registration Migration
+# This defines the absolute source of truth for the output structure
+# Output will be SQL INSERT statements for direct import to PostgreSQL
+
+output:
+  name: patient_registration_migration
+  description: Patient demographic data migration
+  output_format: sql
+  
+  # Primary Key Strategy
+  # ====================
+  # Target table: emr_patient
+  # - Primary Key: id (mapped directly from source OP_NO to preserve joins)
+  # - External ID: external_id (UUID, generated deterministically from source OP_NO)
+  # - Generation function: uuid.uuid5(uuid.NAMESPACE_OID, f"patient-{OP_NO}")
+  #
+  # The id is mapped from source OP_NO to preserve join relationships.
+  # The external_id is used for:
+  # - External references from other migrations (e.g., encounters migration)
+  # - Lookups: SELECT id FROM emr_patient WHERE external_id = '<uuid>'
+  #
+  # SQL INSERT pattern:
+  # INSERT INTO emr_patient (id, external_id, name, gender, ...) 
+  # VALUES (<OP_NO>, '<uuid>', '<name>', '<gender>', ...);
+  # -- id is mapped directly from source OP_NO
+  
+  datasets:
+    # Dataset 1: Patients
+    - name: patients
+      description: Patient master records
+      target_table: emr_patient
+      target_model: Patient
+      primary_key:
+        field: id
+        type: integer
+        source_field: OP_NO
+        generation: "Mapped directly from source OP_NO to preserve joins"
+        description: "Primary key - mapped from source OP_NO, specified directly in INSERT"
+        
+      external_id:
+        field: external_id
+        type: uuid
+        generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+        description: "Deterministic UUID for external references"
+        required: true
+        unique: true
+        
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key - mapped directly from source OP_NO to preserve joins
+          source_field: OP_NO
+          generated: false
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: Unique external identifier (UUID) - generated deterministically from OP_NO
+          generated: true
+          generation_function: "uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+          
+        - name: name
+          type: string
+          required: true
+          max_length: 200
+          description: Patient name
+          
+        - name: gender
+          type: string
+          required: true
+          max_length: 35
+          description: Patient gender (male, female, non_binary, transgender, other)
+          
+        - name: phone_number
+          type: string
+          required: false
+          max_length: 14
+          description: Primary phone number
+          
+        - name: emergency_phone_number
+          type: string
+          required: false
+          max_length: 14
+          description: Emergency contact phone number
+          
+        - name: address
+          type: text
+          required: false
+          description: Current address
+          
+        - name: permanent_address
+          type: text
+          required: false
+          description: Permanent address
+          
+        - name: pincode
+          type: integer
+          required: false
+          description: Postal code
+          
+        - name: date_of_birth
+          type: date
+          required: false
+          description: Date of birth (preferred)
+          
+        - name: year_of_birth
+          type: integer
+          required: false
+          description: Year of birth (fallback if DOB not available)
+          min_value: 1900
+          
+        - name: deceased_datetime
+          type: datetime
+          required: false
+          description: Date and time of death if applicable
+          
+        - name: marital_status
+          type: string
+          required: false
+          max_length: 50
+          description: Marital status
+          
+        - name: blood_group
+          type: string
+          required: false
+          max_length: 16
+          description: Blood group
+          
+        - name: geo_organization_id
+          type: integer
+          required: false
+          description: Foreign key to emr_organization (nullable)
+          
+        - name: organization_cache
+          type: array
+          required: false
+          description: Array of organization IDs (PostgreSQL array)
+          default: []
+          
+        - name: users_cache
+          type: array
+          required: false
+          description: Array of user IDs (PostgreSQL array)
+          default: []
+          
+        - name: instance_identifiers
+          type: json
+          required: false
+          description: Instance-level patient identifiers (JSON)
+          default: []
+          
+        - name: facility_identifiers
+          type: json
+          required: false
+          description: Facility-level patient identifiers (JSON)
+          default: {}
+          
+        - name: instance_tags
+          type: array
+          required: false
+          description: Instance-level tags (PostgreSQL array)
+          default: []
+          
+        - name: facility_tags
+          type: json
+          required: false
+          description: Facility-level tags (JSON)
+          default: {}
+          
+        - name: history
+          type: json
+          required: false
+          description: History metadata (JSON)
+          default: {}
+          
+        - name: meta
+          type: json
+          required: false
+          description: Additional metadata (JSON)
+          default: {}
+          
+        - name: created_date
+          type: datetime
+          required: false
+          description: Creation timestamp
+          
+        - name: modified_date
+          type: datetime
+          required: false
+          description: Last modification timestamp
+          
+        - name: deleted
+          type: boolean
+          required: false
+          description: Soft delete flag
+          default: false
+          
+        - name: created_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          
+        - name: updated_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+      
+      constraints:
+        - id is mapped directly from source OP_NO (preserves joins)
+        - external_id must be unique
+        - name cannot be empty
+        - Either date_of_birth or year_of_birth should be provided
+        - If date_of_birth exists, year_of_birth should match
+        - id is specified directly in INSERT statements (from source field)
+
+

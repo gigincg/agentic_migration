@@ -1,0 +1,444 @@
+# Output Contract for Inventory Migration
+# This defines the absolute source of truth for the output structure
+
+output:
+  name: inventory_migration
+  description: Inventory migration including ResourceCategory, ProductKnowledge, Product, InventoryItem, ChargeItemDefinition, FacilityLocation, and SupplyDelivery
+  
+  structure:
+    type: hierarchical
+    # Multiple datasets that can be joined via foreign keys
+    
+  datasets:
+    - name: resource_categories
+      description: ResourceCategory records created from PHARMCATG_MAS
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-incrementing, specified directly)
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: UUID generated from PHARMCATG
+          
+        - name: facility_id
+          type: integer
+          required: true
+          description: Facility ID (must exist in target system)
+          
+        - name: resource_type
+          type: string
+          required: true
+          description: Always "ProductKnowledge"
+          
+        - name: resource_sub_type
+          type: string
+          required: true
+          description: Always "ProductKnowledge"
+          
+        - name: title
+          type: string
+          required: true
+          description: Category name from PHARMCATG_NAME
+          
+        - name: slug
+          type: string
+          required: true
+          description: String representation of PHARMCATG
+          
+        - name: description
+          type: string
+          required: false
+          description: Optional description
+      
+      constraints:
+        - external_id must be unique
+        - slug + facility_id must be unique
+        - facility_id must exist in target system
+    
+    - name: product_knowledge
+      description: ProductKnowledge records created from ITEM
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-incrementing, specified directly)
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: UUID generated from ITCODE
+          
+        - name: facility_id
+          type: integer
+          required: true
+          description: Facility ID (must exist in target system)
+          
+        - name: slug
+          type: string
+          required: true
+          description: String representation of ITCODE
+          
+        - name: alternate_identifier
+          type: string
+          required: false
+          description: ITCODE as string
+          
+        - name: status
+          type: string
+          required: true
+          description: 'Status (default: "active")'
+          
+        - name: product_type
+          type: string
+          required: true
+          description: 'Product type (default: "medication")'
+          
+        - name: code
+          type: json
+          required: false
+          description: JSON object with HSN_CODE if available
+          
+        - name: name
+          type: string
+          required: true
+          description: Item name from ITNAME
+          
+        - name: names
+          type: json
+          required: false
+          description: JSON array with alternate names (MANUFA, GENERIC)
+          
+        - name: storage_guidelines
+          type: json
+          required: false
+          description: JSON array (empty or with temperature info)
+          
+        - name: definitional
+          type: json
+          required: false
+          description: JSON object with additional item properties
+          
+        - name: base_unit
+          type: json
+          required: false
+          description: JSON object with unit information
+          
+        - name: category_id
+          type: integer
+          required: false
+          description: ResourceCategory ID (from resource_categories dataset)
+      
+      constraints:
+        - external_id must be unique
+        - slug + facility_id must be unique
+        - category_id must reference resource_categories.external_id (via lookup)
+    
+    - name: facility_locations
+      description: FacilityLocation records - Ground Floor (parent) and Main Pharmacy (child)
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-incrementing, specified directly)
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: UUID generated deterministically
+          
+        - name: facility_id
+          type: integer
+          required: true
+          description: Facility ID (must exist in target system)
+          
+        - name: status
+          type: string
+          required: true
+          description: 'Status (default: "active")'
+          
+        - name: operational_status
+          type: string
+          required: true
+          description: 'Operational status (default: "operational")'
+          
+        - name: name
+          type: string
+          required: true
+          description: Location name ("Ground Floor" or "Main Pharmacy")
+          
+        - name: description
+          type: string
+          required: true
+          description: Location description
+          
+        - name: mode
+          type: string
+          required: true
+          description: 'Mode (default: "instance")'
+          
+        - name: location_type
+          type: json
+          required: false
+          description: JSON object with location type
+          
+        - name: form
+          type: string
+          required: true
+          description: 'Form (default: "room")'
+          
+        - name: parent_id
+          type: integer
+          required: false
+          description: Parent location ID (Main Pharmacy references Ground Floor)
+      
+      constraints:
+        - external_id must be unique
+        - Ground Floor has no parent
+        - Main Pharmacy has Ground Floor as parent
+    
+    - name: products
+      description: Product records created from PHTRANS2 purchase transactions
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-incrementing, specified directly)
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: UUID generated from ITCODE + BATCH_CODE + TRANS2NO
+          
+        - name: facility_id
+          type: integer
+          required: true
+          description: Facility ID (must exist in target system)
+          
+        - name: product_knowledge_id
+          type: integer
+          required: true
+          description: ProductKnowledge ID (from product_knowledge dataset)
+          
+        - name: charge_item_definition_id
+          type: integer
+          required: false
+          description: ChargeItemDefinition ID (from charge_item_definitions dataset)
+          
+        - name: status
+          type: string
+          required: true
+          description: 'Status (default: "active")'
+          
+        - name: product_type
+          type: string
+          required: true
+          description: 'Product type (default: "medication")'
+          
+        - name: batch
+          type: json
+          required: false
+          description: JSON object with batch_code and expiration_date
+          
+        - name: expiration_date
+          type: datetime
+          required: false
+          description: Expiration date from EXPR_DATE
+          
+        - name: extensions
+          type: json
+          required: false
+          description: JSON object with additional product data
+      
+      constraints:
+        - external_id must be unique
+        - product_knowledge_id must reference product_knowledge.external_id (via lookup)
+        - charge_item_definition_id must reference charge_item_definitions.external_id (via lookup)
+    
+    - name: inventory_items
+      description: InventoryItem records linking Products to Locations
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-incrementing, specified directly)
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: UUID generated from product_id + location_id
+          
+        - name: location_id
+          type: integer
+          required: true
+          description: FacilityLocation ID (Main Pharmacy from facility_locations dataset)
+          
+        - name: product_id
+          type: integer
+          required: true
+          description: Product ID (from products dataset)
+          
+        - name: status
+          type: string
+          required: true
+          description: 'Status (default: "available")'
+          
+        - name: net_content
+          type: float
+          required: true
+          description: Quantity from PHTRANS2.QTY (until CURSTOCK.QTY is covered)
+      
+      constraints:
+        - external_id must be unique
+        - location_id + product_id must be unique (enforced by model)
+        - location_id must reference facility_locations.external_id (via lookup)
+        - product_id must reference products.external_id (via lookup)
+        - net_content must be > 0
+    
+    - name: charge_item_definitions
+      description: ChargeItemDefinition records for billing
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-incrementing, specified directly)
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: UUID generated from ITCODE
+          
+        - name: facility_id
+          type: integer
+          required: true
+          description: Facility ID (must exist in target system)
+          
+        - name: version
+          type: integer
+          required: true
+          description: 'Version (default: 1)'
+          
+        - name: status
+          type: string
+          required: true
+          description: 'Status (default: "active")'
+          
+        - name: title
+          type: string
+          required: true
+          description: Item name from ITNAME
+          
+        - name: slug
+          type: string
+          required: true
+          description: String representation of ITCODE
+          
+        - name: derived_from_uri
+          type: string
+          required: false
+          description: Optional URI
+          
+        - name: description
+          type: string
+          required: false
+          description: Optional description
+          
+        - name: purpose
+          type: string
+          required: false
+          description: Optional purpose
+          
+        - name: price_components
+          type: json
+          required: true
+          description: JSON array with CGST and SGST price components
+          
+        - name: category_id
+          type: integer
+          required: false
+          description: ResourceCategory ID (from resource_categories dataset)
+      
+      constraints:
+        - external_id must be unique
+        - slug + facility_id must be unique
+        - category_id must reference resource_categories.external_id (via lookup)
+        - price_components must contain base_price, purchase_price, mrp, CGST and SGST components
+        - If source has IGST only, split equally into CGST and SGST
+    
+    - name: supply_deliveries
+      description: SupplyDelivery records for each InventoryItem
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-incrementing, specified directly)
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: UUID generated from InventoryItem external_id
+          
+        - name: status
+          type: string
+          required: true
+          description: 'Status (default: "completed")'
+          
+        - name: supplied_item_pack_size
+          type: integer
+          required: false
+          description: Pack size from PHTRANS2.PACKING
+          
+        - name: supplied_item_quantity
+          type: float
+          required: true
+          description: Quantity from InventoryItem.net_content
+          
+        - name: supplied_item_pack_quantity
+          type: integer
+          required: false
+          description: Calculated as supplied_item_quantity / supplied_item_pack_size
+          
+        - name: supplied_inventory_item_id
+          type: integer
+          required: true
+          description: InventoryItem ID (from inventory_items dataset)
+          
+        - name: supplied_item_condition
+          type: string
+          required: true
+          description: 'Condition (default: "normal")'
+          
+        - name: delivery_type
+          type: string
+          required: true
+          description: 'Delivery type (default: "product")'
+          
+        - name: order_id
+          type: integer
+          required: false
+          description: DeliveryOrder ID (NULL for initial stock)
+          
+        - name: extensions
+          type: json
+          required: false
+          description: JSON object with additional data
+      
+      constraints:
+        - external_id must be unique
+        - supplied_inventory_item_id must reference inventory_items.external_id (via lookup)
+        - supplied_item_pack_quantity = supplied_item_quantity / supplied_item_pack_size
+
+  output_format: sql
+  # Output will be written as SQL INSERT statements for direct import to PostgreSQL
+  # Files:
+  # - resource_categories.sql
+  # - product_knowledge.sql
+  # - facility_locations.sql
+  # - charge_item_definitions.sql
+  # - products.sql
+  # - inventory_items.sql
+  # - supply_deliveries.sql
+  # - all_migration.sql (combined file)
+

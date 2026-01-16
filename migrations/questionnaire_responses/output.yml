@@ -1,0 +1,230 @@
+# Output Contract for Questionnaire Responses Migration
+# This defines the absolute source of truth for the output structure
+# Output will be SQL INSERT statements for direct import to PostgreSQL
+
+output:
+  name: questionnaire_responses_migration
+  description: Clinical data migration as Questionnaire and QuestionnaireResponse records
+  output_format: sql
+  
+  # Primary Key Strategy
+  # ====================
+  # Target table: emr_questionnaireresponse
+  # - Primary Key: id (auto-increment, not mapped from source)
+  # - External ID: external_id (UUID, generated deterministically from source identifiers)
+  #   - Format: uuid.uuid5(uuid.NAMESPACE_OID, f"questionnaire-response-{schema}-{table}-{rowid}")
+  #
+  # Patient Lookup Strategy
+  # =======================
+  # - Patient records must exist from patient_registration migration
+  # - Lookup: SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f"patient-{OP_NO}")
+  #
+  # Encounter Lookup Strategy
+  # =========================
+  # - OP_REGNO is ALWAYS the encounter ID
+  # - Direct link: If clinical data has OP_REGNO, use it directly as encounter_id
+  # - Date-based: Match by BOTH patient (OP_NO) AND date
+  #   - Query: Find encounter where patient matches AND date matches
+  #   - Prefer OP encounters, then IP encounters
+  #   - If no match found, encounter_id = NULL (patient-level data)
+  #
+  # Questionnaire Lookup Strategy
+  # =============================
+  # - Questionnaires must exist (created in configurations/questionnaires)
+  # - Lookup: SELECT id FROM emr_questionnaire WHERE slug = '<table-slug>'
+  # - Or: SELECT id FROM emr_questionnaire WHERE external_id = '<uuid>'
+  
+  dependencies:
+    - name: patient_registration_migration
+      description: Patient records must exist before creating questionnaire responses
+      lookup_requirement: "Patient lookup via external_id: uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+    
+    - name: encounters_migration
+      description: Encounter records must exist for encounter-linked responses
+      lookup_requirement: "Encounter lookup via id (OP_REGNO) or date-based matching"
+    
+    - name: questionnaires_configuration
+      description: Questionnaire records must exist (from configurations/questionnaires)
+      lookup_requirement: "Questionnaire lookup via slug or external_id"
+  
+  datasets:
+    # Dataset 1: Questionnaires (one per clinical data table)
+    - name: questionnaires
+      description: Questionnaire definitions for each clinical data table
+      target_table: emr_questionnaire
+      target_model: Questionnaire
+      source: configurations/questionnaires/output/questionnaires.sql
+      notes: Questionnaires are pre-created in configurations/questionnaires
+      
+    # Dataset 2: Questionnaire Responses (one per row in clinical data tables)
+    - name: questionnaire_responses
+      description: Questionnaire responses for clinical data
+      target_table: emr_questionnaireresponse
+      target_model: QuestionnaireResponse
+      source_tables:
+        - All tables listed in source_meta.yml clinical_data_tables
+      fields:
+        - name: external_id
+          type: uuid
+          required: true
+          description: Unique external identifier (UUID)
+          generated: true
+          generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'questionnaire-response-{schema}-{table}-{rowid}')"
+          
+        - name: questionnaire_id
+          type: integer
+          required: true
+          description: Foreign key to emr_questionnaire
+          lookup: "SELECT id FROM emr_questionnaire WHERE slug = '<table-slug>'"
+          
+        - name: subject_id
+          type: uuid
+          required: true
+          description: Subject UUID (patient or encounter external_id)
+          generation: |
+            If encounter_id is not NULL:
+              subject_id = encounter.external_id
+            Else:
+              subject_id = patient.external_id
+          
+        - name: responses
+          type: json
+          required: true
+          description: Response data as JSON array
+          structure: |
+            [
+              {
+                "question_id": "<uuid>",
+                "link_id": "<column_name>",
+                "value": "<column_value>"
+              },
+              ...
+            ]
+          generation: |
+            For each non-identifier column in source row:
+              question_id = uuid.uuid5(uuid.NAMESPACE_DNS, f"{schema}.{table}.{column.lower()}")
+              link_id = column.lower()
+              value = column_value (as string)
+          
+        - name: structured_responses
+          type: json
+          required: false
+          description: Structured response data (JSON)
+          default: {}
+          
+        - name: structured_response_type
+          type: string
+          required: false
+          max_length: 255
+          description: Type of structured response
+          default: null
+          
+        - name: patient_id
+          type: integer
+          required: true
+          description: Foreign key to emr_patient
+          lookup: "SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+          
+        - name: encounter_id
+          type: integer
+          required: false
+          description: Foreign key to emr_encounter (nullable)
+          lookup_strategy: |
+            Priority 1: Direct OP_REGNO
+              If clinical_data.OP_REGNO exists:
+                encounter_id = OP_REGNO (OP_REGNO is the encounter ID)
+            
+            Priority 2: Date-based matching with patient verification
+              If date_column exists:
+                1. Match patient: clinical_data.OP_NO = encounter.patient.OP_NO
+                2. Match date: clinical_data.date_column = encounter.date
+                3. Prefer OP encounters, then IP encounters
+                4. If no match, encounter_id = NULL
+            
+            Priority 3: Patient-level only
+              If no encounter found:
+                encounter_id = NULL
+          
+        - name: form_submission_id
+          type: integer
+          required: false
+          description: Foreign key to emr_formsubmission (nullable)
+          default: null
+          
+        - name: history
+          type: json
+          required: false
+          description: History metadata (JSON)
+          default: {}
+          
+        - name: meta
+          type: json
+          required: false
+          description: Additional metadata (JSON). Must include migration_meta with source_table and source_fields for migrated records.
+          default: {}
+          structure:
+            migration_meta:
+              source_table: string  # Format: "SCHEMA.TABLE_NAME"
+              source_fields: object  # Map of field_name -> source_column_name
+          generation: |
+            {
+              "migration_meta": {
+                "source_table": "{schema}.{table_name}",
+                "source_fields": {
+                  "OP_NO": "OP_NO",
+                  "OP_REGNO": "OP_REGNO",  # if available
+                  "<date_column>": "<date_column>",  # date column used
+                  "<column1>": "<column1>",  # all clinical data columns
+                  "ROWID": "ROWID"  # primary key
+                }
+              }
+            }
+          
+        - name: created_date
+          type: datetime
+          required: false
+          description: Creation timestamp
+          default: NOW()
+          
+        - name: modified_date
+          type: datetime
+          required: false
+          description: Last modification timestamp
+          default: NOW()
+          
+        - name: deleted
+          type: boolean
+          required: false
+          description: Soft delete flag
+          default: false
+          
+        - name: created_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          default: null
+          
+        - name: updated_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          default: null
+      
+      constraints:
+        - external_id must be unique
+        - questionnaire_id must reference valid questionnaire
+        - patient_id must reference valid patient
+        - encounter_id must reference valid encounter (if not NULL)
+        - responses must be valid JSON array
+        - meta.migration_meta.source_table must be present for migrated records
+        - meta.migration_meta.source_fields must be present for migrated records
+        - subject_id must match either patient.external_id or encounter.external_id
+      
+      validation_rules:
+        - All questionnaire responses must have valid patient_id
+        - All encounter_id values (when not NULL) must reference valid encounters
+        - All encounter_id values must match the correct patient (verify patient_id matches)
+        - All meta.migration_meta.source_table values must be correct
+        - All meta.migration_meta.source_fields must include required fields
+        - Row counts should match between source and target (accounting for filtering)
+

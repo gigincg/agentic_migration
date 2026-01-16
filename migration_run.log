@@ -1,0 +1,35 @@
+============================================================
+Patient Registration Migration Process
+============================================================
+
+[1] Loading specifications...
+✓ Specifications loaded
+✓ Migration user ID: 1
+
+[2] Fetching patients from source database...
+✓ Fetched 304922 patient records
+
+[3] Generating patient identifier config SQL...
+✓ Generated patient identifier config SQL
+
+[4] Generating SQL statements...
+✓ Generated 304922 patient INSERT statements
+✓ Generated 304922 patient identifier INSERT statements
+
+[5] Writing SQL output files...
+✓ Patient identifier config SQL written to /Users/gigin/git/agentic_migration/migrations/patient_registration/output/patient_identifier_config.sql
+✓ Patient SQL written to /Users/gigin/git/agentic_migration/migrations/patient_registration/output/patients.sql
+  Statements: 304922
+✓ Patient identifier SQL written to /Users/gigin/git/agentic_migration/migrations/patient_registration/output/patient_identifiers.sql
+  Statements: 304922
+
+[6] Validating migrated data...
+  ✓ Tables already exist: emr_patient, emr_patientidentifierconfig, emr_patientidentifier
+  Loading Patient identifier config...
+  ✓ Patient identifier config loaded successfully
+  Loading Patients...
+✗ Failed to load Patients: duplicate key value violates unique constraint "emr_patient_pkey"
+DETAIL:  Key (id)=(11500) already exists.
+
+
+✗ Migration validation failed

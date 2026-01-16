@@ -1,0 +1,134 @@
+source_database: Oracle
+schemas:
+  - SSMMHOS  # Main hospital/inventory schema
+
+tables:
+  PHARMCATG_MAS:
+    description: Pharmaceutical category master - used to create ResourceCategory
+    schema: SSMMHOS
+    columns:
+      PHARMCATG: { type: NUMBER, description: "Category code (primary key)", required: true }
+      PHARMCATG_NAME: { type: VARCHAR2(25), description: "Category name", required: false }
+      TEMP: { type: NUMBER, description: "Temperature requirement", required: false }
+      INDIVIDUAL_BILL: { type: CHAR(1), description: "Individual billing flag", required: false }
+    notes:
+      - Used to create ResourceCategory records
+      - PHARMCATG_NAME maps to ResourceCategory.title
+      - PHARMCATG maps to ResourceCategory.slug (as string)
+
+  ITEM:
+    description: Master table for all inventory items - used to create ProductKnowledge
+    schema: SSMMHOS
+    columns:
+      ITCODE: { type: NUMBER, description: "Unique item code (primary key)", required: true }
+      ITNAME: { type: VARCHAR2(100), description: "Full item name/description", required: true }
+      PHARMCATG: { type: NUMBER, description: "Pharmaceutical category code", required: false }
+      HSN_CODE: { type: VARCHAR2(20), description: "HSN code for GST", required: false }
+      MANUFA: { type: VARCHAR2(30), description: "Manufacturer name", required: false }
+      GENERIC: { type: VARCHAR2(30), description: "Generic name", required: false }
+      PACKING: { type: NUMBER, description: "Packing quantity", required: false }
+      ROUTE_CODE: { type: NUMBER, description: "Route of administration code", required: false }
+      DOSAGE: { type: VARCHAR2(20), description: "Dosage information", required: false }
+      VOLUME: { type: NUMBER, description: "Volume in ml", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: ITEM
+        from_column: PHARMCATG
+        to_table: PHARMCATG_MAS
+        to_column: PHARMCATG
+        description: Links items to pharmaceutical categories
+    notes:
+      - ITCODE is the primary key
+      - Used to create ProductKnowledge records
+      - ITCODE maps to ProductKnowledge.slug and alternate_identifier
+
+  CURSTOCK:
+    description: Current stock levels by location - used to determine what to migrate
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      STOCKCODE: { type: VARCHAR2(10), description: "Stock location code", required: true }
+      ITCODE: { type: NUMBER, description: "Foreign key to ITEM.ITCODE", required: true }
+      QTY: { type: NUMBER, description: "Current quantity in stock", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: CURSTOCK
+        from_column: ITCODE
+        to_table: ITEM
+        to_column: ITCODE
+        description: Links stock to item
+    notes:
+      - Only STOCKCODE='P1' is migrated
+      - Only items with QTY > 0 are migrated
+      - QTY is the total stock to be covered by Products and InventoryItems
+
+  PHTRANS2:
+    description: Pharmacy transaction details - source for batch information, pricing, and tax
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      YEARCODE: { type: CHAR(4), description: "Financial year code", required: true }
+      TRANS1NO: { type: NUMBER, description: "Transaction header number", required: true }
+      TRANS2NO: { type: NUMBER, description: "Transaction detail number (primary key)", required: true }
+      BILLDATE: { type: DATE, description: "Bill date", required: true }
+      TRANSTYPE: { type: VARCHAR2(2), description: "Transaction type", required: true }
+      ITCODE: { type: NUMBER, description: "Foreign key to ITEM.ITCODE", required: false }
+      QTY: { type: NUMBER, description: "Quantity in transaction", required: false }
+      RATE: { type: NUMBER, description: "Rate per unit (purchase/sale rate)", required: false }
+      SELLING_PRICE: { type: NUMBER, description: "Selling price", required: false }
+      BATCH_CODE: { type: VARCHAR2(20), description: "Batch/lot number (REQUIRED)", required: true }
+      EXPR_DATE: { type: DATE, description: "Expiration date for this batch", required: false }
+      MRP: { type: NUMBER, description: "Maximum Retail Price", required: false }
+      PACKING: { type: NUMBER, description: "Packing quantity", required: false }
+      CGST_PER: { type: NUMBER, description: "Central GST percentage (for intra-state)", required: false }
+      CGST_AMOUNT: { type: NUMBER, description: "CGST amount", required: false }
+      SGST_PER: { type: NUMBER, description: "State GST percentage (for intra-state)", required: false }
+      SGST_AMOUNT: { type: NUMBER, description: "SGST amount", required: false }
+      IGST_PER: { type: NUMBER, description: "Integrated GST percentage (for inter-state)", required: false }
+      IGST_AMOUNT: { type: NUMBER, description: "IGST amount", required: false }
+      ISCANCEL: { type: CHAR(1), description: "Cancellation flag ('Y'/'N')", required: false }
+      STOCKCODE: { type: VARCHAR2(6), description: "Stock location code", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: PHTRANS2
+        from_column: ITCODE
+        to_table: ITEM
+        to_column: ITCODE
+        description: Links transaction to item
+    notes:
+      - Only TRANSTYPE='PP' (Purchase) transactions are used
+      - Primary: STOCKCODE='P1' transactions are used first
+      - Fallback: If no P1 transactions exist for an item, STOCKCODE='M1' transactions are used
+      - Only non-cancelled transactions (ISCANCEL != 'Y' OR ISCANCEL IS NULL) are used
+      - Used to create Product records with batch information
+      - Tax information: CGST_PER+SGST_PER (intra-state) or IGST_PER (inter-state)
+      - If IGST_PER exists, split it equally into CGST and SGST for target system
+      - Transactions are ordered by BILLDATE DESC to get most recent purchases first
+      - For each ITCODE, loop through transactions until CURSTOCK.QTY is covered
+      - SELLING_PRICE used for base_price in ChargeItemDefinition
+      - RATE used for purchase_price in ChargeItemDefinition
+      - MRP calculated as SELLING_PRICE * PACKING
+      - PACKING used for SupplyDelivery.supplied_item_pack_size
+      - RATE field is used for inventory value calculation (QTY * RATE)
+
+relationships_summary:
+  - PHARMCATG_MAS provides category classification for items
+  - ITEM is the master table for inventory items
+  - CURSTOCK provides current stock levels (only P1 location, QTY > 0)
+  - PHTRANS2 provides batch-level detail, pricing, and tax information
+  - Migration flow: PHARMCATG_MAS → ResourceCategory → ITEM → ProductKnowledge → PHTRANS2 → Product → InventoryItem → SupplyDelivery
+  - Expired stock filter: Transactions with EXPR_DATE before 2026-01-01 are excluded → SupplyDelivery
+
+data_quality_notes:
+  - Only STOCKCODE='P1' stock is migrated from CURSTOCK
+  - Only items with CURSTOCK.QTY > 0 are migrated
+  - Only TRANSTYPE='PP' (Purchase) transactions from PHTRANS2 are used
+  - Transactions must not be cancelled (ISCANCEL != 'Y' OR ISCANCEL IS NULL)
+  - Transaction source priority: P1 first, then M1 as fallback if P1 has no transactions
+  - Tax handling: IGST is split equally into CGST and SGST (IGST_PER/2 each)
+  - Products are created from most recent purchase transactions until CURSTOCK.QTY is covered
+  - Expired stock exclusion: Stock with EXPR_DATE before 2026-01-01 is excluded from migration
+  - Two locations are created - Ground Floor (parent) and Main Pharmacy (child)
+  - Inventory value sanity check: Total value calculated as sum of (QTY * RATE) for all InventoryItems
+  - SupplyDelivery records are created for each InventoryItem to track delivery/receipt
+  - ChargeItemDefinition price_components include: base_price (selling_price), purchase_price (rate), mrp (selling_price * packing), CGST, SGST

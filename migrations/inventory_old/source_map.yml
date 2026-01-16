@@ -1,0 +1,432 @@
+# Source Mapping - Final mapping used in the migration
+# This is a post-analysis artifact documenting the actual mapping
+
+product_knowledge_mapping:
+  source_table: SSMMHOS.ITEM
+  aggregation: One product_knowledge per unique ITCODE (where TYPE='I' for medications or TYPE='C' for consumables)
+
+  field_mappings:
+    slug:
+      source: ITEM.ITCODE
+      transformation: |
+        Generate slug from ITCODE: "item-{ITCODE}"
+        Example: ITCODE=37916 → slug="item-37916"
+      type: string
+      required: true
+
+    alternate_identifier:
+      source: ITEM.HSN_CODE
+      transformation: |
+        Use HSN_CODE if available, otherwise null
+      type: string
+      required: false
+
+    status:
+      source: ITEM.IS_ACTIVE
+      transformation: |
+        IF IS_ACTIVE = 'Y' THEN 'active'
+        ELSE IF IS_ACTIVE = 'N' THEN 'retired'
+        ELSE 'unknown'
+      type: string
+      required: true
+      enum: [active, retired, unknown]
+
+    product_type:
+      source: ITEM.TYPE
+      transformation: |
+        IF TYPE = 'I' THEN 'medication'
+        ELSE IF TYPE = 'C' THEN 'consumable'
+        ELSE 'consumable' (default)
+      type: string
+      required: true
+      enum: [medication, consumable]
+
+    code:
+      source: calculated
+      calculation: |
+        IF HSN_CODE IS NOT NULL THEN:
+          system: "http://www.nic.in/hsn"
+          code: HSN_CODE
+          display: HSN_CODE
+        ELSE:
+          system: "internal"
+          code: ITCODE (as string)
+          display: ITNAME
+      type: object
+      required: false
+
+    name:
+      source: ITEM.ITNAME
+      transformation: |
+        TRIM(ITNAME)
+        If empty, use ITSHORT or "Item {ITCODE}"
+      type: string
+      required: true
+
+    names:
+      source: multiple
+      calculation: |
+        Build array of names:
+        - If GENERIC IS NOT NULL: { name_type: "generic", name: GENERIC }
+        - If MANUFA IS NOT NULL: { name_type: "manufacturer", name: MANUFA }
+        - If ITSHORT IS NOT NULL: { name_type: "alias", name: ITSHORT }
+      type: array
+      required: false
+
+    base_unit:
+      source: ITEM.PRUNITS
+      transformation: |
+        Map PRUNITS to UCUM code:
+        - "NOS" → { system: "http://unitsofmeasure.org", code: "{count}", display: "count" }
+        - "ML" → { system: "http://unitsofmeasure.org", code: "ml", display: "milliliter" }
+        - "L" → { system: "http://unitsofmeasure.org", code: "l", display: "liter" }
+        - "MG" → { system: "http://unitsofmeasure.org", code: "mg", display: "milligram" }
+        - "GM" → { system: "http://unitsofmeasure.org", code: "g", display: "gram" }
+        - "KG" → { system: "http://unitsofmeasure.org", code: "kg", display: "kilogram" }
+        - Default: { system: "http://unitsofmeasure.org", code: "{count}", display: "count" }
+      type: object
+      required: true
+
+    storage_guidelines:
+      source: PHARMCATG_MAS
+      calculation: |
+        IF PHARMCATG_MAS.TEMP IS NOT NULL THEN:
+          [{ note: "Store at {TEMP}°C", stability_duration: null }]
+        ELSE: []
+      type: array
+      required: false
+
+    definitional:
+      source: multiple
+      calculation: |
+        {
+          dosage_form: IF DOSAGE IS NOT NULL THEN { system: "internal", code: DOSAGE, display: DOSAGE } ELSE null,
+          intended_routes: IF ROUTE_CODE IS NOT NULL THEN [{ system: "internal", code: ROUTE_CODE, display: null }] ELSE [],
+          ingredients: [],  # Not available in source
+          nutrients: [],  # Not available in source
+          drug_characteristic: IF VOLUME IS NOT NULL THEN [{ type: "volume", value: { value: VOLUME, unit: "ml" } }] ELSE []
+        }
+      type: object
+      required: false
+
+  filters:
+    - Only include items where STORE = 'P' (pharmacy items)
+    - Exclude items where ITNAME IS NULL or empty
+    - Consider filtering by IS_ACTIVE if needed
+
+  joins:
+    - type: left_outer
+      from: ITEM
+      to: PHARMCATG_MAS
+      on: ITEM.PHARMCATG = PHARMCATG_MAS.PHARMCATG
+      purpose: Get category and temperature information
+
+products_mapping:
+  source_table: SSMMHOS.PHTRANS2
+  aggregation: One product per unique (ITCODE, BATCH_CODE, EXPR_DATE) combination
+  alternative_source: SSMMHOS.ITEMBATCH (if populated)
+
+  field_mappings:
+    id:
+      source: calculated
+      calculation: |
+        Generate UUID for each unique (ITCODE, BATCH_CODE, EXPR_DATE) combination
+        Use deterministic UUID generation based on: ITCODE + BATCH_CODE + EXPR_DATE
+      type: string (UUID)
+      required: true
+
+    product_knowledge_slug:
+      source: PHTRANS2.ITCODE
+      transformation: |
+        Reference to product_knowledge slug: "item-{ITCODE}"
+      type: string
+      required: true
+
+    status:
+      source: calculated
+      calculation: |
+        IF EXPR_DATE IS NOT NULL AND EXPR_DATE < CURRENT_DATE THEN 'inactive'
+        ELSE IF PHTRANS2.ISCANCEL = 'Y' THEN 'entered_in_error'
+        ELSE 'active'
+      type: string
+      required: true
+      enum: [active, inactive, entered_in_error]
+
+    product_type:
+      source: ITEM.TYPE
+      transformation: |
+        Inherit from product_knowledge (via ITCODE join)
+        IF TYPE = 'I' THEN 'medication'
+        ELSE 'consumable'
+      type: string
+      required: true
+
+    batch:
+      source: PHTRANS2.BATCH_CODE
+      transformation: |
+        { lot_number: BATCH_CODE }
+        If BATCH_CODE is empty, use null
+      type: object
+      required: false
+
+    expiration_date:
+      source: PHTRANS2.EXPR_DATE
+      transformation: |
+        Convert DATE to ISO 8601 datetime string
+        Format: YYYY-MM-DDTHH:MM:SS
+        If EXPR_DATE is NULL, set to null
+      type: string (datetime)
+      required: false
+
+    extensions:
+      source: multiple
+      calculation: |
+        {
+          "source_mrp": PHTRANS2.MRP,
+          "source_packing": PHTRANS2.PACKING,
+          "source_purchase_rate": PHTRANS2.RATE,
+          "source_selling_price": PHTRANS2.SELLING_PRICE
+        }
+      type: object
+      required: true
+      default: {}
+
+    charge_item_definition_slug:
+      source: calculated
+      calculation: |
+        Reference to charge_item_definition slug: "item-{ITCODE}"
+        (Same as product_knowledge_slug, as charge definition is per item)
+      type: string
+      required: false
+
+  filters:
+    - Only include transactions where ISCANCEL != 'Y'
+    - Only include items where ITCODE IS NOT NULL
+    - Group by (ITCODE, BATCH_CODE, EXPR_DATE) to get unique products
+
+  joins:
+    - type: inner
+      from: PHTRANS2
+      to: ITEM
+      on: PHTRANS2.ITCODE = ITEM.ITCODE
+      purpose: Get item type and other item attributes
+
+inventory_items_mapping:
+  source_table: SSMMHOS.CURSTOCK
+  alternative_calculation: Calculate from PHTRANS1/PHTRANS2 transactions if CURSTOCK is not reliable
+
+  field_mappings:
+    id:
+      source: calculated
+      calculation: |
+        Generate UUID for each unique (ITCODE, STOCKCODE) combination
+        Use deterministic UUID generation based on: ITCODE + STOCKCODE
+      type: string (UUID)
+      required: true
+
+    product_id:
+      source: calculated
+      calculation: |
+        Need to map (CURSTOCK.ITCODE, BATCH_CODE, EXPR_DATE) to product.id
+        Since CURSTOCK doesn't have batch info, we need to:
+        1. Find the most recent active batch for this ITCODE from PHTRANS2
+        2. Or use a default batch if none exists
+        3. Generate product_id from (ITCODE, batch, exp_date)
+      type: string (UUID)
+      required: true
+      note: |
+        This is complex because CURSTOCK doesn't track batches.
+        We may need to:
+        - Use the most recent batch from PHTRANS2 for each ITCODE
+        - Or create a synthetic batch for items without batch info
+        - Or aggregate all batches for the same ITCODE at a location
+
+    location_id:
+      source: CURSTOCK.STOCKCODE
+      transformation: |
+        Map STOCKCODE to location external_id
+        Format: "location-{STOCKCODE}"
+        Location names can be obtained from SSMMEMR.LOCATION_MASTER:
+        - Join: LOCATION_MASTER.SHORTCODE = CURSTOCK.STOCKCODE
+        - Location name: LOCATION_MASTER.DESCRIPTION
+        - Note: Some STOCKCODE values may not have entries in LOCATION_MASTER
+          (e.g., AMAS, ASAB, COV, DIAL, DPW, END, EOY, GYAE, IP, M1, P1, THI, TICU)
+          In such cases, use STOCKCODE as the location identifier
+      type: string
+      required: true
+
+    status:
+      source: calculated
+      calculation: |
+        IF QTY > 0 THEN 'active'
+        ELSE IF QTY = 0 THEN 'inactive'
+        ELSE 'inactive'
+      type: string
+      required: true
+      enum: [active, inactive, entered_in_error]
+
+    net_content:
+      source: CURSTOCK.QTY
+      transformation: |
+        Use QTY directly, default to 0 if NULL
+        Ensure non-negative (set to 0 if negative)
+      type: number
+      required: true
+      default: 0.0
+
+  filters:
+    - Only include records where QTY IS NOT NULL
+    - Exclude zero quantity items if desired (or mark as inactive)
+
+  joins:
+    - type: left_outer
+      from: CURSTOCK
+      to: ITEM
+      on: CURSTOCK.ITCODE = ITEM.ITCODE
+      purpose: Validate item exists and get item attributes
+
+  alternative_calculation:
+    description: |
+      If CURSTOCK is not reliable, calculate stock from transactions:
+      SELECT 
+        ITCODE,
+        STOCKCODE,
+        SUM(CASE 
+          WHEN TRANSTYPE IN ('PU', 'AD', 'TR' AND TOSTOCK = STOCKCODE) THEN QTY
+          WHEN TRANSTYPE IN ('SA', 'TR' AND STOCKCODE = STOCKCODE) THEN -QTY
+          ELSE 0
+        END) as QTY
+      FROM PHTRANS2
+      WHERE ISCANCEL != 'Y'
+      GROUP BY ITCODE, STOCKCODE
+
+charge_item_definitions_mapping:
+  source_table: SSMMHOS.ITEM (for items) or SSMMHOS.SERVICES1 (for services)
+  aggregation: One definition per ITCODE (for items) or SVCODE (for services)
+
+  field_mappings:
+    slug:
+      source: ITEM.ITCODE or SERVICES1.SVCODE
+      transformation: |
+        For items: "item-{ITCODE}"
+        For services: "service-{SVCODE}"
+      type: string
+      required: true
+
+    version:
+      source: constant
+      transformation: |
+        Default to 1
+        Could be incremented if definition changes over time
+      type: number
+      required: true
+      default: 1
+
+    status:
+      source: ITEM.IS_ACTIVE or SERVICES1.ACTIVE
+      transformation: |
+        IF IS_ACTIVE/ACTIVE = 'Y' THEN 'active'
+        ELSE IF IS_ACTIVE/ACTIVE = 'N' THEN 'retired'
+        ELSE 'draft'
+      type: string
+      required: true
+      enum: [active, retired, draft]
+
+    title:
+      source: ITEM.ITNAME or SERVICES1.SVNAME
+      transformation: |
+        TRIM(ITNAME or SVNAME)
+      type: string
+      required: true
+
+    description:
+      source: ITEM.CATEGORY or SERVICES1.GROUPNAME
+      transformation: |
+        Use CATEGORY or GROUPNAME as description
+      type: string
+      required: false
+
+    price_components:
+      source: multiple (ITEM tax fields + PHTRANS2 tax fields for actual rates)
+      calculation: |
+        Build array of price components:
+        
+        1. Base price component (informational):
+           { 
+             monetary_component_type: "informational",
+             code: { system: "internal", code: "base_price", display: "Base Price" },
+             amount: ITEM.PRICE or SERVICES1.SVRATE,
+             title: "Base Price"
+           }
+        
+        2. GST components (from ITEM or from most recent PHTRANS2):
+           IF CGST_PER IS NOT NULL AND CGST_PER > 0 THEN:
+             {
+               monetary_component_type: "tax",
+               code: { system: "internal", code: "CGST", display: "CGST" },
+               factor: CGST_PER / 100,
+               title: "CGST"
+             }
+           IF SGST_PER IS NOT NULL AND SGST_PER > 0 THEN:
+             {
+               monetary_component_type: "tax",
+               code: { system: "internal", code: "SGST", display: "SGST" },
+               factor: SGST_PER / 100,
+               title: "SGST"
+             }
+           IF IGST_PER IS NOT NULL AND IGST_PER > 0 THEN:
+             {
+               monetary_component_type: "tax",
+               code: { system: "internal", code: "IGST", display: "IGST" },
+               factor: IGST_PER / 100,
+               title: "IGST"
+             }
+        
+        3. CESS component:
+           IF CESSPER IS NOT NULL AND CESSPER > 0 THEN:
+             {
+               monetary_component_type: "tax",
+               code: { system: "internal", code: "CESS", display: "CESS" },
+               factor: CESSPER / 100,
+               title: "CESS"
+             }
+        
+        4. KFC component (if present in PHTRANS2):
+           IF KFC_PER IS NOT NULL AND KFC_PER > 0 THEN:
+             {
+               monetary_component_type: "tax",
+               code: { system: "internal", code: "KFC", display: "Kerala Flood Cess" },
+               factor: KFC_PER / 100,
+               title: "KFC"
+             }
+        
+        Note: Use ITEM-level tax rates as default, but actual rates may vary by transaction.
+        Consider using most recent transaction rates or average rates.
+      type: array
+      required: true
+
+  filters:
+    - For items: Only include where STORE = 'P' and IS_ACTIVE = 'Y'
+    - For services: Only include where ACTIVE = 'Y'
+    - Exclude items/services with NULL names
+
+  joins:
+    - type: left_outer
+      from: ITEM
+      to: PHTRANS2
+      on: ITEM.ITCODE = PHTRANS2.ITCODE
+      purpose: Get actual tax rates from recent transactions
+      note: |
+        May need to aggregate PHTRANS2 to get most common or latest tax rates
+        GROUP BY ITCODE, get MAX(BILLDATE) or most frequent tax rates
+
+notes:
+  - "Batch Handling: ITEMBATCH table appears empty. Batch information comes from PHTRANS2.BATCH_CODE and PHTRANS2.EXPR_DATE. We need to extract unique batches from transactions."
+  - "Product-ProductKnowledge Relationship: Each ITCODE maps to one product_knowledge. Multiple products (with different batches) can reference the same product_knowledge."
+  - "Stock Calculation: CURSTOCK is a snapshot. For accurate stock, we may need to calculate from PHTRANS1/PHTRANS2 transactions, especially if CURSTOCK is not maintained in real-time."
+  - "Location Mapping: STOCKCODE needs to be mapped to facility location external_ids. This mapping may need to be provided separately or inferred from location master data."
+  - "Tax Components: Tax rates are stored both at ITEM level (default rates) and PHTRANS2 level (actual applied rates). We should use ITEM rates for definitions, but note that actual rates may vary."
+  - "Charge Item Definitions: Some items may be chargeable via SERVICES1 instead of ITEM. We need to handle both cases and potentially merge them."
+  - "UUID Generation: For deterministic UUIDs, use a consistent algorithm (e.g., UUID5 with a namespace) based on source identifiers."
+  - "Data Quality: Some items may have NULL or empty names - need to handle gracefully. Batch codes may be missing for some items - create synthetic batches if needed. Stock quantities may be negative in CURSTOCK - set to 0 for net_content."
+

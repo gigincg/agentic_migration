@@ -1,0 +1,56 @@
+-- Patient Tag Config Configuration SQL
+-- This file contains INSERT statements for TagConfig records for patient tags
+--
+-- Current Status: NOT USED in migration
+-- This file is included for future extensibility
+--
+-- Generation Strategy:
+-- - external_id: uuid.uuid5(uuid.NAMESPACE_OID, f"patient-tag-{slug}")
+-- - resource: "patient" (indicates this tag applies to patients)
+-- - category: Tag category (clinical, admin, drug, etc.)
+--
+-- Usage (if tags are needed):
+-- 1. Run this file to create tag configuration records
+-- 2. Assign tags to patients during or after patient migration
+--
+-- Note: This file is currently empty as patient tags are not used in the migration.
+-- Placeholder file for documentation purposes.
+
+-- Example structure (if tags are added):
+-- INSERT INTO emr_tagconfig (
+--     external_id,
+--     resource,
+--     status,
+--     display,
+--     description,
+--     category,
+--     priority,
+--     facility_id,
+--     facility_organization_id,
+--     organization_id,
+--     parent_id,
+--     slug,
+--     created_date,
+--     modified_date,
+--     deleted
+-- ) VALUES (
+--     '<uuid>',
+--     'patient',
+--     'active',
+--     '<display-name>',
+--     '<description>',
+--     '<category>',
+--     100,
+--     NULL,  -- Instance-level
+--     NULL,
+--     NULL,
+--     NULL,  -- No parent
+--     '<slug>',
+--     NOW(),
+--     NOW(),
+--     false
+-- );
+
+
+
+

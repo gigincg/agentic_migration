@@ -1,0 +1,183 @@
+# Source to Target Mapping for Patient Registration Migration
+# Documents the FINAL mapping used (post-analysis artifact)
+
+mapping:
+  patient_registration:
+    source:
+      table: OP_MASTER
+      schema: SSMMHOS
+      primary_key: OP_NO
+      
+    target:
+      table: emr_patient
+      model: Patient
+      
+    transformations:
+      # Primary Key Strategy
+      # - Target primary key: id (mapped directly from source OP_NO to preserve joins)
+      # - External ID: external_id (UUID, generated deterministically from OP_NO)
+      # - Generation function: uuid.uuid5(uuid.NAMESPACE_OID, f"patient-{OP_NO}")
+      # - ID mapping: id is mapped directly from source OP_NO to preserve join relationships
+      
+      id:
+        source: OP_NO
+        type: integer
+        required: true
+        description: Primary key - mapped directly from source OP_NO to preserve joins
+      
+      external_id:
+        source: OP_NO
+        type: uuid
+        generation: "uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+        description: Deterministic UUID for external references
+        
+      name:
+        source: OP_NAME
+        type: string
+        required: true
+        max_length: 200
+        
+      gender:
+        source: OP_SEX
+        type: string
+        transformation: map_gender(OP_SEX)
+        mapping:
+          "'M' or '1' -> 'male'"
+          "'F' or '2' -> 'female'"
+          "'T' or '3' -> 'transgender'"
+          "Other -> 'other' or 'non_binary'"
+          
+      phone_number:
+        source: PHONE or MOBILE
+        type: string
+        transformation: "Use PHONE if available, else MOBILE, else NULL"
+        max_length: 14
+        
+      emergency_phone_number:
+        source: null
+        type: string
+        default: null
+        max_length: 14
+        
+      address:
+        source: OP_ADDR1, OP_ADDR2, OP_ADDR3
+        type: text
+        transformation: "Concatenate OP_ADDR1, OP_ADDR2, OP_ADDR3 with newlines"
+        
+      permanent_address:
+        source: null
+        type: text
+        default: null
+        
+      pincode:
+        source: PIN
+        type: integer
+        nullable: true
+        
+      date_of_birth:
+        source: DOB_APROX
+        type: date
+        nullable: true
+        preferred: true
+        
+      year_of_birth:
+        source: OP_AGE, AGE_DAYS, AGE_MONTHS, DOB_APROX
+        type: integer
+        nullable: true
+        transformation: calculate_year_of_birth(OP_AGE, AGE_DAYS, AGE_MONTHS, DOB_APROX)
+        min_value: 1900
+        
+      deceased_datetime:
+        source: null
+        type: datetime
+        default: null
+        
+      marital_status:
+        source: MARITAL_STATUS
+        type: string
+        nullable: true
+        max_length: 50
+        
+      blood_group:
+        source: BLOOD_GROUP
+        type: string
+        nullable: true
+        max_length: 16
+        
+      geo_organization_id:
+        source: null
+        type: integer
+        default: null
+        
+      organization_cache:
+        source: null
+        type: array
+        default: []
+        
+      users_cache:
+        source: null
+        type: array
+        default: []
+        
+      instance_identifiers:
+        source: OLD_OPNO, ABHA_NO, KHID
+        type: json
+        transformation: |
+          {
+            "old_opno": OLD_OPNO if OLD_OPNO else null,
+            "abha_no": ABHA_NO if ABHA_NO else null,
+            "khid": KHID if KHID else null
+          }
+        default: []
+        
+      facility_identifiers:
+        source: null
+        type: json
+        default: {}
+        
+      instance_tags:
+        source: null
+        type: array
+        default: []
+        
+      facility_tags:
+        source: null
+        type: json
+        default: {}
+        
+      history:
+        source: null
+        type: json
+        default: {}
+        
+      meta:
+        source: null
+        type: json
+        default: {}
+        
+      created_date:
+        source: REG_DATE
+        type: datetime
+        nullable: true
+        
+      modified_date:
+        source: REG_DATE
+        type: datetime
+        nullable: true
+        
+      deleted:
+        source: null
+        type: boolean
+        default: false
+        
+      created_by_id:
+        source: null
+        type: integer
+        default: null
+        
+      updated_by_id:
+        source: null
+        type: integer
+        default: null
+
+

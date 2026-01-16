@@ -1,0 +1,158 @@
+# Source Metadata for Encounters Migration
+# This describes the source tables and their structure
+# Used as context, not as truth - must be validated against actual DB
+#
+# Data Status Summary:
+# - OP Encounters: OP_REG_MST (771,768 rows)
+# - IP Encounters: IPREG (11,411 rows)
+# - This migration handles only encounter/visit data
+# - Patient records must exist first (from patient_registration migration)
+
+source:
+  schema: 
+    - SSMMHOS  # Hospital schema (visit and admission data)
+  database_type: Oracle
+  
+  tables:
+    # OP Registration/Visit Table
+    - name: OP_REG_MST
+      schema: SSMMHOS
+      description: Outpatient registration/visit records - each row is a visit
+      primary_key: OP_REGNO
+      row_count: 771768
+      has_data: true
+      
+      relevant_columns:
+        - OP_REGNO: Registration number (NUMBER, NOT NULL) - primary key, maps to external_id
+        - OP_NO: Patient number (NUMBER, NOT NULL) - FK to OP_MASTER.OP_NO, used to lookup patient
+        - RE_REGDATE: Registration date (DATE, NOT NULL) - encounter start date
+        - DO_CODE: Doctor code (NUMBER) - care team member
+        - VISIT_TYPE: Visit type (CHAR(1)) - maps to encounter_class
+        - TOKENNO: Token number (NUMBER) - external identifier
+        - DOB: Date of birth (DATE) - may override OP_MASTER
+        - OP_AGE: Age (NUMBER) - may override OP_MASTER
+        - AGE_MONTHS: Age in months (NUMBER)
+        - AGE_DAYS: Age in days (NUMBER)
+        - IPNO: Inpatient number (NUMBER) - link to IP if converted
+        - CANCEL: Cancel flag (CHAR(1)) - status indicator
+        - CANCEL_TIME: Cancel time (DATE) - encounter end date if cancelled
+        - VALIDTILL: Valid till date (DATE) - encounter end date
+        - REMARKS: Remarks (VARCHAR2(1)) - discharge summary
+        - YEARCODE: Year code (CHAR(4)) - financial year
+        - TRANSTYPE: Transaction type (CHAR(2)) - billing type
+        - BILLNO: Bill number (NUMBER) - external identifier
+        - BILLDATE: Bill date (DATE)
+        
+      ignored_columns:
+        - COMPANYCODE, COUNTERCODE: System fields
+        - NET_REGFEE, NET_CONSFEE, etc.: Billing fields (separate migration)
+        - USERID, CANCEL_USERID: User references
+        - CREDIT_TYPE, CREDIT_CAREOFF_CODE: Billing fields
+        - REFER_DOCODE, REFER_VISIT: Referral fields
+        - TRANSFERRED, REFUND_*: Status and billing fields
+        - CHQBANK, CHQNO, CHQDT: Payment fields
+        - SEND_SMS, SMSFEE: SMS fields
+        - BYSTNDR_NAME, BYSTNDR_PHNO: Bystander info
+        - TIME_SLOT, TOKEN_DESCR: Scheduling fields
+        
+    # Inpatient Registration Table
+    - name: IPREG
+      schema: SSMMHOS
+      description: Inpatient registration records
+      primary_key: INREGNO
+      row_count: 11411
+      has_data: true
+      notes:
+        - OP_NO is obtained via join with OP_REG_MST on OPREGNO
+        - Join: IPREG.OPREGNO = OP_REG_MST.OP_REGNO
+        
+      relevant_columns:
+        - INREGNO: Inpatient registration number (NUMBER, NOT NULL) - primary key, maps to external_id
+        - OPREGNO: OP registration number (NUMBER) - FK to OP_REG_MST.OP_REGNO
+        - OP_NO: Patient number (NUMBER) - FK to OP_MASTER.OP_NO (via join with OP_REG_MST)
+        - INREGNO_HOS: Hospital-specific IP number (NUMBER) - external identifier
+        - IPREGDATE: IP registration date (DATE) - encounter start date
+        - IPDISCHRG_DT: Discharge date (DATE) - encounter end date
+        - WARDSEQ: Ward sequence (NUMBER) - location reference
+        - ROOMSEQ: Room sequence (NUMBER) - location reference
+        - DO_CODE: Doctor code (NUMBER) - care team member
+        - COMPANYCODE: Company code (VARCHAR2(2), NOT NULL)
+        - INSERTED_DATE: Insert date (DATE)
+        
+      ignored_columns:
+        - COMPANYCODE: System field
+        
+  relationships:
+    # Core Patient and Visit Relationships
+    - OP_MASTER.OP_NO -> OP_REG_MST.OP_NO (one-to-many)
+      description: Each patient can have multiple OP visits
+      join: OP_REG_MST.OP_NO = OP_MASTER.OP_NO
+      patient_lookup: "Use OP_NO to find patient via: SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+      
+    - OP_REG_MST.OP_REGNO -> IPREG.OPREGNO (one-to-one, optional)
+      description: IP admission may be linked to OP visit
+      join: IPREG.OPREGNO = OP_REG_MST.OP_REGNO
+      notes: IPREG does not directly contain OP_NO; must join via OP_REG_MST
+      patient_lookup: "Join IPREG -> OP_REG_MST -> OP_MASTER to get OP_NO, then lookup patient"
+      
+    - OP_MASTER.OP_NO -> IPREG.OP_NO (one-to-many, via OP_REG_MST)
+      description: Patient can have multiple IP admissions
+      join: IPREG.OPREGNO = OP_REG_MST.OP_REGNO AND OP_REG_MST.OP_NO = OP_MASTER.OP_NO
+      
+  constraints:
+    - OP_REGNO is unique in OP_REG_MST
+    - INREGNO is unique in IPREG
+    - OP_NO must exist in OP_MASTER (patient must be registered)
+    
+  domain_semantics:
+    - OP_REG_MST: Each row is an OP visit/encounter
+    - IPREG: Each row is an IP admission/encounter
+    - Encounters require patient records to exist first
+    
+  identifier_mapping:
+    - OP_REGNO: Source primary key for OP encounters
+      target_usage: Used to generate deterministic external_id (UUID) for Encounter
+      generation_function: uuid.uuid5(uuid.NAMESPACE_OID, f"encounter-op-{OP_REGNO}")
+      lookup_key: external_id will be used by clinical data migration to link questionnaire responses
+      
+    - INREGNO: Source primary key for IP encounters
+      target_usage: Used to generate deterministic external_id (UUID) for Encounter
+      generation_function: uuid.uuid5(uuid.NAMESPACE_OID, f"encounter-ip-{INREGNO}")
+      lookup_key: external_id will be used by clinical data migration to link questionnaire responses
+      
+    - OP_NO: Patient identifier
+      target_usage: Used to lookup patient_id via external_id
+      lookup_function: "SELECT id FROM emr_patient WHERE external_id = uuid.uuid5(uuid.NAMESPACE_OID, f'patient-{OP_NO}')"
+      
+  encounter_class_mapping:
+    - "OP visits (OP_REG_MST) -> 'outpatient' or 'emergency' (based on VISIT_TYPE)"
+    - "IP admissions (IPREG) -> 'inpatient'"
+    
+  encounter_status_mapping:
+    - "Active visits -> 'in-progress'"
+    - "Cancelled (CANCEL='Y') -> 'cancelled'"
+    - "Completed (VALIDTILL < current date) -> 'finished'"
+    - "IP discharged (IPDISCHRG_DT not null) -> 'finished'"
+    - "IP active (IPDISCHRG_DT null) -> 'in-progress'"
+    
+  data_status:
+    tables_with_data:
+      - schema: SSMMHOS
+        table: OP_REG_MST
+        row_count: 771768
+        purpose: OP visit/encounter records
+        
+      - schema: SSMMHOS
+        table: IPREG
+        row_count: 11411
+        purpose: IP admission/encounter records
+        
+    summary:
+      total_op_encounters: 771768
+      total_ip_encounters: 11411
+      total_encounters: 783179
+      note: "This migration creates Encounter records only. Requires patient_registration migration to be completed first."
+
+
+
+

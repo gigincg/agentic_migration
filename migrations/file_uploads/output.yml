@@ -1,0 +1,177 @@
+# Output Contract for File Uploads Migration
+# This defines the absolute source of truth for the output structure
+# Output will be SQL INSERT statements for direct import to target database
+
+output:
+  name: file_uploads_migration
+  description: File upload records from MEDICAL_RECORDS migrated to FileUpload model
+  output_format: sql
+  
+  datasets:
+    # Dataset 1: File Uploads
+    - name: file_uploads
+      description: File upload records associated with encounters
+      target_table: emr_fileupload
+      target_model: FileUpload
+      fields:
+        - name: id
+          type: integer
+          required: true
+          description: Primary key (auto-increment)
+          generated: true
+          
+        - name: external_id
+          type: uuid
+          required: true
+          description: Unique external identifier (UUID)
+          generated: true
+          
+        - name: name
+          type: string
+          required: true
+          max_length: 2000
+          description: Display name (maps from MEDRECSEQ as string)
+          source_mapping: MEDRECSEQ converted to string
+          
+        - name: internal_name
+          type: string
+          required: true
+          max_length: 2000
+          description: Internal file identifier (UUID-based)
+          generated: true
+          format: "{uuid}{timestamp}" or "{uuid}{timestamp}{extension}"
+          
+        - name: associating_id
+          type: string
+          required: true
+          max_length: 100
+          description: Encounter external_id (UUID as string) - maps to encounter
+          source_mapping: |
+            Join MEDICAL_RECORDS with OP_REG_MST to get OP_REGNO
+            Query emr_encounter WHERE meta->>'source_op_regno' = OP_REGNO
+            Use encounter.external_id (UUID) as string
+          
+        - name: file_type
+          type: string
+          required: true
+          max_length: 100
+          description: File type - hardcoded to "encounter"
+          value: "encounter"
+          
+        - name: file_category
+          type: string
+          required: true
+          max_length: 100
+          description: File category (e.g., "medical_record", "unspecified")
+          source_mapping: MEDREC_CATSEQ or default "unspecified"
+          
+        - name: upload_completed
+          type: boolean
+          required: true
+          description: Upload completion status
+          default: true
+          value: true
+          
+        - name: is_archived
+          type: boolean
+          required: true
+          description: Archive status
+          default: false
+          value: false
+          
+        - name: archive_reason
+          type: text
+          required: false
+          description: Archive reason (nullable)
+          default: null
+          
+        - name: archived_datetime
+          type: datetime
+          required: false
+          description: Archive timestamp (nullable)
+          default: null
+          
+        - name: archived_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          default: null
+          
+        - name: history
+          type: json
+          required: true
+          description: History metadata (JSON)
+          default: {}
+          value: {}
+          
+        - name: meta
+          type: json
+          required: true
+          description: Additional metadata (JSON)
+          source_mapping: |
+            {
+              "source_medrecseq": MEDRECSEQ,
+              "source_op_no": OP_NO,
+              "source_op_regno": OP_REGNO (from join),
+              "source_table": "SSMMEMR.MEDICAL_RECORDS",
+              "migration_date": current_timestamp
+            }
+          
+        - name: created_date
+          type: datetime
+          required: false
+          description: Creation timestamp
+          source_mapping: SCAN_DATE or OP_REG_DATE or current timestamp
+          
+        - name: modified_date
+          type: datetime
+          required: false
+          description: Last modification timestamp
+          source_mapping: SCAN_DATE or OP_REG_DATE or current timestamp
+          
+        - name: deleted
+          type: boolean
+          required: true
+          description: Soft delete flag
+          default: false
+          value: false
+          
+        - name: created_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          source_mapping: SCAN_USER (if user mapping available, otherwise NULL)
+          default: null
+          
+        - name: updated_by_id
+          type: integer
+          required: false
+          description: Foreign key to users_user (nullable)
+          default: null
+      
+      constraints:
+        - external_id must be unique
+        - associating_id cannot be NULL (must have valid encounter reference)
+        - name cannot be empty
+        - file_type must be "encounter"
+        - file_category cannot be empty
+        
+      validation_rules:
+        - All records must have valid encounter associating_id
+        - associating_id must exist in emr_encounter.external_id
+        - No duplicate external_id values
+        - All required fields must be populated
+        
+      url_construction:
+        pattern: "{BASE_URL}/{YYYYMM}/{MEDRECSEQ}"
+        base_url: Environment variable FILE_UPLOAD_BASE_URL
+        yyyymm: Extracted from SCAN_DATE or OP_REG_DATE (format: YYYYMM)
+        filename: MEDRECSEQ as string
+        example: "https://files.example.com/201807/3636"
+        notes: |
+          - URL is stored in meta field or can be reconstructed from pattern
+          - BASE_URL must be set in environment
+          - YYYYMM extracted from date field (prefer SCAN_DATE, fallback to OP_REG_DATE)
+
+
+

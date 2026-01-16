@@ -1,0 +1,64 @@
+# Output Contract for Accounts Migration
+# This defines the absolute source of truth for the output structure
+
+output:
+  name: accounts_migration
+  description: Account master data with opening balances and account groups
+  
+  structure:
+    type: hierarchical
+    # Two separate datasets that can be joined via code ranges
+    
+  datasets:
+    - name: account_groups
+      description: Account group definitions with code prefix ranges
+      fields:
+        - name: group_name
+          type: string
+          required: true
+          description: Name of the account group
+          
+        - name: code_prefix_start
+          type: number
+          required: true
+          description: Starting account code for this group (inclusive)
+          
+        - name: code_prefix_end
+          type: number
+          required: true
+          description: Ending account code for this group (inclusive)
+      
+      constraints:
+        - group_name must be unique
+        - code_prefix_start <= code_prefix_end
+        - Ranges may overlap (accounts can belong to multiple groups)
+    
+    - name: accounts
+      description: Account master data with opening balances
+      fields:
+        - name: code
+          type: number
+          required: true
+          description: Account code (unique identifier)
+          
+        - name: name
+          type: string
+          required: true
+          description: Account name/description
+          
+        - name: opening_balance
+          type: number
+          required: true
+          description: Opening balance for the account (can be positive or negative)
+          default: 0
+      
+      constraints:
+        - code must be unique
+        - name cannot be empty
+        - opening_balance is numeric (can be 0)
+
+  output_format: json
+  # Output will be written as:
+  # - account_groups.json
+  # - accounts.json
+

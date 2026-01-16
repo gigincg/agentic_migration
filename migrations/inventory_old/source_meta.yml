@@ -1,0 +1,389 @@
+source_database: Oracle
+schemas:
+  - SSMMHOS  # Main hospital/inventory schema
+  - SSMMAC   # Accounting schema (for stock references)
+
+tables:
+  ITEM:
+    description: Master table for all inventory items (medicines, consumables, etc.)
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(6), description: "Company identifier", required: true }
+      ITCODE: { type: NUMBER, description: "Unique item code (primary key)", required: true }
+      ITSHORT: { type: VARCHAR2(20), description: "Short code/abbreviation", required: false }
+      ITNAME: { type: VARCHAR2(100), description: "Full item name/description", required: true }
+      TYPE: { type: VARCHAR2(1), description: "Item type - 'C' (Consumable) or 'I' (Inventory/Medicine)", required: true }
+      STKREF: { type: VARCHAR2(12), description: "Reference to SSMMAC.STOCKREF table", required: false }
+      PHARMCATG: { type: NUMBER, description: "Pharmaceutical category code", required: false }
+      PREITCODE: { type: NUMBER, description: "Parent item code for hierarchical grouping", required: false }
+      PRICE: { type: NUMBER, description: "Selling price", required: false }
+      PURCH_RATE: { type: NUMBER, description: "Purchase rate", required: false }
+      PACKING: { type: NUMBER, description: "Packing quantity", required: false }
+      MANUFA: { type: VARCHAR2(30), description: "Manufacturer name", required: false }
+      GENERIC: { type: VARCHAR2(30), description: "Generic name", required: false }
+      HSN_CODE: { type: VARCHAR2(20), description: "HSN code for GST", required: false }
+      GSTPER: { type: NUMBER, description: "GST percentage", required: false }
+      CGSTACC: { type: NUMBER, description: "CGST account code", required: false }
+      SGSTACC: { type: NUMBER, description: "SGST account code", required: false }
+      IGSTACC: { type: NUMBER, description: "IGST account code", required: false }
+      CESSPER: { type: NUMBER, description: "CESS percentage", required: false }
+      CESSACC: { type: NUMBER, description: "CESS account code", required: false }
+      ROUTE_CODE: { type: NUMBER, description: "Route of administration code", required: false }
+      DOSAGE: { type: VARCHAR2(20), description: "Dosage information", required: false }
+      VOLUME: { type: NUMBER, description: "Volume in ml", required: false }
+      IS_ACTIVE: { type: CHAR(1), description: "Active status ('Y'/'N')", required: false }
+      IS_ACTIVEPR: { type: CHAR(1), description: "Active for purchase ('Y'/'N')", required: false }
+      CONSUMPTION: { type: CHAR(1), description: "Consumption flag ('Y'/'N')", required: false }
+      STORE: { type: CHAR(1), description: "Store type ('P' for pharmacy)", required: true }
+      CATEGORY: { type: VARCHAR2(100), description: "Item category", required: false }
+      BINNO: { type: VARCHAR2(10), description: "Bin number for storage", required: false }
+      ROLEVEL: { type: NUMBER, description: "Reorder level", required: false }
+      ROQTY: { type: NUMBER, description: "Reorder quantity", required: false }
+      STOCK_QTY: { type: NUMBER, description: "Stock quantity (may be calculated)", required: false }
+      INSTIME: { type: DATE, description: "Insert timestamp", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: ITEM
+        from_column: STKREF
+        to_table: SSMMAC.STOCKREF
+        to_column: STKREF
+        description: Links to stock reference master
+      - type: foreign_key
+        from_table: ITEM
+        from_column: PHARMCATG
+        to_table: PHARMCATG_MAS
+        to_column: PHARMCATG
+        description: Links to pharmaceutical category
+      - type: parent_child
+        parent_table: ITEM
+        parent_column: ITCODE
+        child_table: ITEM
+        child_column: PREITCODE
+        description: Hierarchical relationship between items
+    notes:
+      - TYPE='C' indicates consumables, TYPE='I' indicates inventory items (medicines)
+      - Price information may be in ITEM.PRICE or in SERVICES1.SVRATE for chargeable items
+      - Tax components (GST, CESS) are stored at item level but may vary by transaction
+
+  ITEMBATCH:
+    description: Batch/lot information for items (expiration dates, batch codes) - SPARSE/EMPTY TABLE
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      BRANCHCODE: { type: NUMBER, description: "Branch code", required: true }
+      ITCODE: { type: NUMBER, description: "Foreign key to ITEM.ITCODE", required: true }
+      BATCHCODE: { type: VARCHAR2(40), description: "Batch/lot number", required: true }
+      PURCHRATE: { type: NUMBER, description: "Purchase rate for this batch", required: false }
+      PARTY_ACC: { type: NUMBER, description: "Supplier account code", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: ITEMBATCH
+        from_column: ITCODE
+        to_table: ITEM
+        to_column: ITCODE
+        description: Links batch to item
+    notes:
+      - **This table is typically EMPTY or SPARSELY POPULATED**
+      - **DO NOT rely on this table for batch information**
+      - Batch information is stored in **PHTRANS2.BATCH_CODE** and **PHTRANS2.EXPR_DATE** (transaction-based)
+      - All batch tracking must be done through PHTRANS2 transaction history
+
+  CURSTOCK:
+    description: Current stock levels by location (stock code) - AGGREGATED ACROSS ALL BATCHES
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      STOCKCODE: { type: VARCHAR2(10), description: "Stock location code", required: true }
+      ITCODE: { type: NUMBER, description: "Foreign key to ITEM.ITCODE", required: true }
+      QTY: { type: NUMBER, description: "Current quantity in stock (aggregated across all batches)", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: CURSTOCK
+        from_column: ITCODE
+        to_table: ITEM
+        to_column: ITCODE
+        description: Links stock to item
+    notes:
+      - STOCKCODE represents different storage locations (e.g., "AMAS" = main store, "P1" = pharmacy location)
+      - This is a snapshot of current stock - historical movements are in PHTRANS1/PHTRANS2
+      - QTY may be NULL or 0 for out-of-stock items
+      - **CRITICAL LIMITATION**: CURSTOCK does NOT track batch information - QTY is aggregated across all batches
+      - For batch-level stock tracking, stock MUST be calculated from transaction history (PHTRANS1/PHTRANS2)
+      - Cannot be used for batch-level stock queries or expiry date tracking
+
+  PHTRANS1:
+    description: Pharmacy transaction header - sales, purchases, transfers, adjustments
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      TRANS1NO: { type: NUMBER, description: "Transaction header number (primary key)", required: true }
+      YEARCODE: { type: CHAR(4), description: "Financial year code", required: true }
+      BRANCHCODE: { type: NUMBER, description: "Branch code", required: true }
+      TRANSTYPE: { type: VARCHAR2(2), description: "Transaction type (e.g., 'SA'=Sale, 'PU'=Purchase)", required: true }
+      BILLNO: { type: NUMBER, description: "Bill number", required: true }
+      BILLDATE: { type: DATE, description: "Bill date", required: true }
+      STOCKCODE: { type: VARCHAR2(4), description: "Source stock location", required: false }
+      TOSTOCK: { type: VARCHAR2(4), description: "Destination stock location (for transfers)", required: false }
+      IPNO: { type: NUMBER, description: "Inpatient number (if applicable)", required: false }
+      OPNO: { type: NUMBER, description: "Outpatient number (if applicable)", required: false }
+      TOTALAMT: { type: NUMBER, description: "Total amount", required: false }
+      ISCANCEL: { type: CHAR(1), description: "Cancellation flag ('Y'/'N')", required: false }
+      PHARMCATG: { type: NUMBER, description: "Pharmaceutical category", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: PHTRANS1
+        from_column: STOCKCODE
+        to_table: CURSTOCK
+        to_column: STOCKCODE
+        description: Links to source stock location
+    notes:
+      - "Transaction types: 'SA' (Sale), 'PU' (Purchase), 'TR' (Transfer), 'AD' (Adjustment), etc."
+      - "Cancelled transactions (ISCANCEL='Y') should be excluded from stock calculations"
+      - "Each PHTRANS1 record has multiple PHTRANS2 detail records"
+
+  PHTRANS2:
+    description: Pharmacy transaction details - line items with batch, quantity, pricing, tax. PRIMARY SOURCE for batch-level stock tracking.
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      YEARCODE: { type: CHAR(4), description: "Financial year code", required: true }
+      TRANS1NO: { type: NUMBER, description: "Foreign key to PHTRANS1.TRANS1NO", required: true }
+      TRANS2NO: { type: NUMBER, description: "Transaction detail number (primary key)", required: true }
+      BILLDATE: { type: DATE, description: "Bill date", required: true }
+      TRANSTYPE: { type: VARCHAR2(2), description: "Transaction type", required: true }
+      ITCODE: { type: NUMBER, description: "Foreign key to ITEM.ITCODE", required: false }
+      QTY: { type: NUMBER, description: "Quantity in transaction (positive for IN, negative for OUT)", required: false }
+      FREE_QTY: { type: NUMBER, description: "Free quantity", required: false }
+      RATE: { type: NUMBER, description: "Rate per unit (purchase/sale rate for this transaction)", required: false }
+      SELLING_PRICE: { type: NUMBER, description: "Selling price", required: false }
+      AMOUNT: { type: NUMBER, description: "Total amount", required: false }
+      BATCH_CODE: { type: VARCHAR2(20), description: "Batch/lot number (REQUIRED - NOT NULL)", required: true }
+      EXPR_DATE: { type: DATE, description: "Expiration date for this batch", required: false }
+      MRP: { type: NUMBER, description: "Maximum Retail Price", required: false }
+      PACKING: { type: NUMBER, description: "Packing quantity", required: false }
+      SALES_TAX: { type: NUMBER, description: "Sales tax amount", required: false }
+      SALES_TAXPER: { type: NUMBER, description: "Sales tax percentage", required: false }
+      CGST_PER: { type: NUMBER, description: "Central GST percentage (for intra-state transactions)", required: false }
+      CGST_AMOUNT: { type: NUMBER, description: "CGST amount", required: false }
+      CGST_ACCOUNT: { type: NUMBER, description: "CGST account code", required: false }
+      SGST_PER: { type: NUMBER, description: "State GST percentage (for intra-state transactions)", required: false }
+      SGST_AMOUNT: { type: NUMBER, description: "SGST amount", required: false }
+      SGST_ACCOUNT: { type: NUMBER, description: "SGST account code", required: false }
+      IGST_PER: { type: NUMBER, description: "Integrated GST percentage (for inter-state transactions)", required: false }
+      IGST_AMOUNT: { type: NUMBER, description: "IGST amount", required: false }
+      IGST_ACCOUNT: { type: NUMBER, description: "IGST account code", required: false }
+      CESS: { type: NUMBER, description: "CESS amount", required: false }
+      CESSPER: { type: NUMBER, description: "CESS percentage", required: false }
+      CESSACC: { type: NUMBER, description: "CESS account code", required: false }
+      KFC_PER: { type: NUMBER, description: "KFC (Kerala Flood Cess) percentage", required: false }
+      KFC_AMOUNT: { type: NUMBER, description: "KFC amount", required: false }
+      KFC_ACCOUNT: { type: NUMBER, description: "KFC account code", required: false }
+      NETAMOUNT: { type: NUMBER, description: "Net amount after discounts", required: false }
+      GROSSAMT: { type: NUMBER, description: "Gross amount", required: false }
+      ISCANCEL: { type: CHAR(1), description: "Cancellation flag ('Y'/'N')", required: false }
+      STOCKCODE: { type: VARCHAR2(6), description: "Stock location code where transaction occurred", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: PHTRANS2
+        from_column: TRANS1NO
+        to_table: PHTRANS1
+        to_column: TRANS1NO
+        description: Links detail to header (must also match YEARCODE)
+      - type: foreign_key
+        from_table: PHTRANS2
+        from_column: ITCODE
+        to_table: ITEM
+        to_column: ITCODE
+        description: Links transaction to item
+    notes:
+      - **BATCH_CODE is REQUIRED (NOT NULL)** - every transaction must have a batch number
+      - **PRIMARY SOURCE for batch-level stock tracking** - CURSTOCK does not have batch information
+      - **EXPR_DATE**: Expiration date for the batch (may be NULL if not tracked)
+      - **RATE**: Purchase/sale rate per unit for this specific transaction (may differ from ITEM.PURCH_RATE)
+      - **QTY**: Transaction quantity - positive for stock IN, negative for stock OUT
+      - **Tax Configuration**:
+        * Tax rates are stored at TRANSACTION level, not item level
+        * **Intra-state transactions**: CGST_PER + SGST_PER = Total GST (e.g., 9% + 9% = 18%)
+        * **Inter-state transactions**: IGST_PER = Total GST (e.g., 18%)
+        * Same batch can have different tax rates in different transactions (rates change over time)
+        * Use most recent tax rate per batch when aggregating stock
+      - **Stock Calculation Logic**:
+        * Stock IN: Purchases (PI, PP) + Transfers In (TR to this location) + Positive Adjustments (AD)
+        * Stock OUT: Sales (SA) + Transfers Out (TR from this location) + Negative Adjustments (AD)
+        * Current Stock = SUM(IN_QTY) - SUM(OUT_QTY) per ITCODE, STOCKCODE, BATCH_CODE
+        * Exclude cancelled transactions: WHERE ISCANCEL != 'Y' OR ISCANCEL IS NULL
+      - NETAMOUNT = AMOUNT - discounts, GROSSAMT = AMOUNT + taxes
+      - STOCKCODE indicates the location where the transaction occurred
+
+  SERVICES1:
+    description: Service/charge item master - defines chargeable services and items
+    schema: SSMMHOS
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      SVCODE: { type: NUMBER, description: "Service code (primary key)", required: true }
+      SVNAME: { type: VARCHAR2(80), description: "Service name", required: false }
+      SVSHORT: { type: VARCHAR2(6), description: "Short code", required: false }
+      SVRATE: { type: NUMBER, description: "Service rate/price", required: false }
+      TYPE: { type: CHAR(1), description: "Service type", required: false }
+      ACTIVE: { type: CHAR(1), description: "Active status ('Y'/'N')", required: false }
+      SRDIVCODE: { type: VARCHAR2(20), description: "Service division code", required: false }
+      GROUPNAME: { type: VARCHAR2(50), description: "Group name", required: false }
+      LABCODE: { type: NUMBER, description: "Lab code (if lab service)", required: false }
+      EMR_GRP_SEQ: { type: NUMBER, description: "EMR group sequence", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: SERVICES1
+        from_column: SVCODE
+        to_table: SERVICES2
+        to_column: SVCODE
+        description: Links to service details
+    notes:
+      - Some items in ITEM may also have corresponding entries in SERVICES1 for charging
+      - SVRATE is the chargeable rate for the service
+      - Services may be linked to items via ITCODE or may be standalone services
+
+  SERVICES2:
+    description: Service details - links services to tests/components
+    schema: SSMMHOS
+    columns:
+      SVCODE: { type: NUMBER, description: "Foreign key to SERVICES1.SVCODE", required: true }
+      TESTCODE: { type: NUMBER, description: "Test code", required: true }
+      SLNO: { type: NUMBER, description: "Sequence number", required: false }
+      SUB_HEAD: { type: VARCHAR2(30), description: "Sub-heading", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: SERVICES2
+        from_column: SVCODE
+        to_table: SERVICES1
+        to_column: SVCODE
+        description: Links detail to service master
+    notes:
+      - Used for composite services that include multiple tests/components
+      - May not be relevant for simple inventory items
+
+  PHARMCATG_MAS:
+    description: Pharmaceutical category master
+    schema: SSMMHOS
+    columns:
+      PHARMCATG: { type: NUMBER, description: "Category code (primary key)", required: false }
+      PHARMCATG_NAME: { type: VARCHAR2(25), description: "Category name", required: false }
+      TEMP: { type: NUMBER, description: "Temperature requirement", required: false }
+      INDIVIDUAL_BILL: { type: CHAR(1), description: "Individual billing flag", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: ITEM
+        from_column: PHARMCATG
+        to_table: PHARMCATG_MAS
+        to_column: PHARMCATG
+        description: Links items to pharmaceutical categories
+    notes:
+      - Categories may include: Schedule H, Schedule X, Narcotics, etc.
+      - Used for regulatory and billing purposes
+
+  PH_PURCHASE_MV:
+    description: Materialized view of purchase transactions with batch and tax information
+    schema: SSMMHOS
+    columns:
+      ITCODE: { type: NUMBER, description: "Item code", required: true }
+      BATCH_CODE: { type: VARCHAR2(20), description: "Batch/lot number", required: true }
+      CGST_PER: { type: NUMBER, description: "Central GST percentage", required: false }
+      SGST_PER: { type: NUMBER, description: "State GST percentage", required: false }
+      IGST_PER: { type: NUMBER, description: "Integrated GST percentage", required: false }
+      STOCKCODE: { type: VARCHAR2(6), description: "Stock location code", required: false }
+      QTY: { type: NUMBER, description: "Purchase quantity", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: PH_PURCHASE_MV
+        from_column: ITCODE
+        to_table: ITEM
+        to_column: ITCODE
+        description: Links purchase to item
+    notes:
+      - Materialized view for quick access to purchase transaction data
+      - Contains purchase transactions with batch codes and tax rates
+      - Useful alternative to querying PHTRANS1/PHTRANS2 for purchase data only
+      - May not include all transaction types (only purchases)
+      - For complete stock calculation, use PHTRANS1/PHTRANS2 instead
+
+  LOCATION_MASTER:
+    description: Location master table - defines facility locations and their names
+    schema: SSMMEMR
+    columns:
+      ID: { type: NUMBER, description: "Location ID (primary key)", required: true }
+      SHORTCODE: { type: VARCHAR2(6), description: "Location short code (matches STOCKCODE)", required: false }
+      DESCRIPTION: { type: VARCHAR2(50), description: "Location name/description", required: false }
+      ISACTIVE: { type: NUMBER, description: "Active status (1=active, 0=inactive)", required: false }
+      ISSTOCK: { type: NUMBER, description: "Stock location flag (1=yes, 0=no)", required: false }
+      ISSTOCK_BASED_ON_REQ: { type: NUMBER, description: "Stock based on requisition flag", required: false }
+      ISPURCHASE: { type: NUMBER, description: "Purchase location flag", required: false }
+      IS_SALE: { type: NUMBER, description: "Sale location flag", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: SSMMHOS.CURSTOCK
+        from_column: STOCKCODE
+        to_table: LOCATION_MASTER
+        to_column: SHORTCODE
+        description: Links stock locations to location master
+    notes:
+      - SHORTCODE matches STOCKCODE in CURSTOCK table
+      - Not all STOCKCODE values have entries in LOCATION_MASTER
+      - Missing locations include: AMAS, ASAB, COV, DIAL, DPW, END, EOY, GYAE, IP, M1, P1, THI, TICU
+      - For missing locations, use STOCKCODE as the location identifier
+
+  STOCKREF:
+    description: Stock reference master (in accounting schema)
+    schema: SSMMAC
+    columns:
+      COMPANYCODE: { type: VARCHAR2(2), description: "Company identifier", required: true }
+      STKREF: { type: VARCHAR2(12), description: "Stock reference code (primary key)", required: true }
+      STKDESC: { type: VARCHAR2(30), description: "Stock description", required: true }
+      B_S_SCHED: { type: NUMBER, description: "B/S Schedule", required: false }
+      P_L_SCHED: { type: NUMBER, description: "P/L Schedule", required: false }
+      O_S_SCHED: { type: NUMBER, description: "Other Schedule", required: false }
+      PHARMCATG: { type: NUMBER, description: "Pharmaceutical category", required: false }
+      OP_STOCK_ACC: { type: NUMBER, description: "Opening stock account", required: false }
+    relationships:
+      - type: foreign_key
+        from_table: SSMMHOS.ITEM
+        from_column: STKREF
+        to_table: STOCKREF
+        to_column: STKREF
+        description: Links items to stock reference
+    notes:
+      - Used for accounting integration
+      - May not be directly needed for inventory migration
+
+relationships_summary:
+  - ITEM is the central master table for all inventory items
+  - ITEMBATCH stores batch/lot information (may be sparse)
+  - CURSTOCK stores current stock levels by location
+  - PHTRANS1/PHTRANS2 store all stock movements (purchases, sales, transfers, adjustments)
+  - SERVICES1/SERVICES2 define chargeable services (may overlap with ITEM)
+  - PHARMCATG_MAS provides category classification
+      - Tax components (GST, CESS) are stored both at ITEM level and PHTRANS2 level
+      - **PHTRANS2 is the PRIMARY SOURCE for batch numbers, expiry dates, and actual tax rates**
+      - **PH_PURCHASE_MV is a materialized view of purchase transactions with batch and tax info**
+
+data_quality_notes:
+  - **BATCH TRACKING**: ITEMBATCH table is empty/sparse - ALL batch information is in PHTRANS2.BATCH_CODE
+  - **STOCK BY BATCH**: CURSTOCK does NOT track batches - stock by batch MUST be calculated from PHTRANS1/PHTRANS2
+  - **EXPIRY DATES**: Stored in PHTRANS2.EXPR_DATE (may be NULL) - not in CURSTOCK
+  - **TAX RATES**: 
+    * Tax rates are stored at TRANSACTION level in PHTRANS2 (CGST_PER, SGST_PER, IGST_PER)
+    * ITEM.GSTPER is a master rate but actual rates vary by transaction
+    * Same batch can have different tax rates in different transactions (use most recent)
+    * Intra-state: CGST_PER + SGST_PER = Total GST (e.g., 9% + 9% = 18%)
+    * Inter-state: IGST_PER = Total GST (e.g., 18%)
+  - **PURCHASE PRICE**: 
+    * PHTRANS2.RATE contains the actual purchase/sale rate per transaction
+    * ITEM.PURCH_RATE is the master purchase rate (may differ from transaction rates)
+    * PH_PURCHASE_MV materialized view contains purchase data with batch and tax info
+  - **PURCHASE QUANTITY**: 
+    * PHTRANS2.QTY contains quantity per transaction
+    * Stock calculation: Purchases (PI, PP) + Transfers In (TR) + Positive Adjustments (AD) - Sales (SA) - Transfers Out (TR) - Negative Adjustments (AD)
+    * Exclude cancelled transactions: WHERE ISCANCEL != 'Y' OR ISCANCEL IS NULL
+  - CURSTOCK is a snapshot - actual stock should be calculated from PHTRANS1/PHTRANS2 if batch-level detail is needed
+  - Some items may have TYPE='C' (consumable) vs TYPE='I' (inventory/medicine)
+  - Price information may be in ITEM.PRICE or SERVICES1.SVRATE depending on item type
+  - Cancelled transactions (ISCANCEL='Y') must be excluded from calculations
+

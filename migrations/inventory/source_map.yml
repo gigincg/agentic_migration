@@ -1,0 +1,319 @@
+# Source Mapping Documentation
+# This documents the FINAL mapping used in the migration
+
+migration_name: inventory_migration
+source_database: Oracle (SSMMHOS schema)
+target_database: PostgreSQL (CARE EMR)
+
+# Mapping Overview
+# PHARMCATG_MAS → ResourceCategory
+# ITEM → ProductKnowledge
+# PHTRANS2 → Product + InventoryItem
+# ITEM → ChargeItemDefinition
+# Static → FacilityLocation (Ground Floor, Main Pharmacy)
+
+mappings:
+  resource_category:
+    source_table: SSMMHOS.PHARMCATG_MAS
+    target_table: emr_resourcecategory
+    fields:
+      external_id:
+        source: PHARMCATG
+        transformation: uuid.uuid5(uuid.NAMESPACE_OID, f"resource-category-{PHARMCATG}")
+      
+      facility_id:
+        source: static
+        value: FACILITY_ID (from environment)
+      
+      resource_type:
+        source: static
+        value: "ProductKnowledge"
+      
+      resource_sub_type:
+        source: static
+        value: "ProductKnowledge"
+      
+      title:
+        source: PHARMCATG_NAME
+        transformation: Use PHARMCATG_NAME if available, else f"Category {PHARMCATG}"
+      
+      slug:
+        source: PHARMCATG
+        transformation: Convert to string
+      
+      description:
+        source: static
+        value: NULL
+
+  product_knowledge:
+    source_table: SSMMHOS.ITEM
+    filter: ITCODE in (SELECT ITCODE FROM SSMMHOS.CURSTOCK WHERE STOCKCODE='P1' AND QTY > 0)
+    target_table: emr_productknowledge
+    fields:
+      external_id:
+        source: ITCODE
+        transformation: uuid.uuid5(uuid.NAMESPACE_OID, f"product-knowledge-{ITCODE}")
+      
+      facility_id:
+        source: static
+        value: FACILITY_ID
+      
+      slug:
+        source: ITCODE
+        transformation: Convert to string
+      
+      alternate_identifier:
+        source: ITCODE
+        transformation: Convert to string
+      
+      status:
+        source: static
+        value: "active"
+      
+      product_type:
+        source: static
+        value: "medication"
+      
+      code:
+        source: HSN_CODE
+        transformation: JSON object {"HSN_CODE": HSN_CODE} if HSN_CODE exists, else {}
+      
+      name:
+        source: ITNAME
+        transformation: Use ITNAME directly
+      
+      names:
+        source: MANUFA, GENERIC
+        transformation: JSON array with non-null values from MANUFA and GENERIC
+      
+      storage_guidelines:
+        source: static
+        value: []
+      
+      definitional:
+        source: PACKING, ROUTE_CODE, DOSAGE, VOLUME
+        transformation: JSON object with non-null values
+      
+      base_unit:
+        source: static
+        value: {}
+      
+      category_id:
+        source: PHARMCATG
+        transformation: Lookup ResourceCategory.external_id from category_lookup
+
+  facility_location:
+    source_table: static (created programmatically)
+    target_table: emr_facilitylocation
+    records:
+      - name: "Ground Floor"
+        external_id: uuid.uuid5(uuid.NAMESPACE_OID, "location-ground-floor")
+        parent_id: NULL
+      - name: "Main Pharmacy"
+        external_id: uuid.uuid5(uuid.NAMESPACE_OID, "location-main-pharmacy")
+        parent_id: Ground Floor external_id
+
+  charge_item_definition:
+    source_table: SSMMHOS.ITEM + SSMMHOS.PHTRANS2
+    filter: ITCODE in (SELECT ITCODE FROM SSMMHOS.CURSTOCK WHERE STOCKCODE='P1' AND QTY > 0)
+    target_table: emr_chargeitemdefinition
+    fields:
+      external_id:
+        source: ITCODE
+        transformation: uuid.uuid5(uuid.NAMESPACE_OID, f"charge-item-{ITCODE}")
+      
+      facility_id:
+        source: static
+        value: FACILITY_ID
+      
+      version:
+        source: static
+        value: 1
+      
+      status:
+        source: static
+        value: "active"
+      
+      title:
+        source: ITNAME
+        transformation: Use ITNAME directly
+      
+      slug:
+        source: ITCODE
+        transformation: Convert to string
+      
+      derived_from_uri:
+        source: static
+        value: NULL
+      
+      description:
+        source: static
+        value: NULL
+      
+      purpose:
+        source: static
+        value: NULL
+      
+      price_components:
+        source: PHTRANS2.SELLING_PRICE, PHTRANS2.RATE, PHTRANS2.PACKING, PHTRANS2.CGST_PER, PHTRANS2.SGST_PER, PHTRANS2.IGST_PER
+        transformation: 
+          - Get pricing and tax rates from most recent PHTRANS2 record (TRANSTYPE='PP', try STOCKCODE='P1' first, fallback to 'M1', not cancelled)
+          - Create base_price component: {"monetary_component_type": "base", "code": {"code": "base_price"}, "amount": SELLING_PRICE}
+          - Create purchase_price component: {"monetary_component_type": "informational", "code": {"code": "purchase_price"}, "amount": RATE}
+          - Create mrp component: {"monetary_component_type": "informational", "code": {"code": "mrp"}, "amount": SELLING_PRICE * PACKING}
+          - If IGST_PER exists and CGST_PER/SGST_PER don't, split IGST_PER equally into CGST and SGST
+          - Create CGST component: {"monetary_component_type": "tax", "code": {"code": "CGST"}, "factor": CGST_PER/100}
+          - Create SGST component: {"monetary_component_type": "tax", "code": {"code": "SGST"}, "factor": SGST_PER/100}
+      
+      category_id:
+        source: PHARMCATG
+        transformation: Lookup ResourceCategory.external_id from category_lookup
+
+  product:
+    source_table: SSMMHOS.PHTRANS2
+    filter: 
+      - TRANSTYPE = 'PP'
+      - STOCKCODE = 'P1' (primary) or 'M1' (fallback if P1 has no transactions)
+      - ITCODE in (SELECT ITCODE FROM SSMMHOS.CURSTOCK WHERE STOCKCODE='P1' AND QTY > 0)
+      - ISCANCEL IS NULL OR ISCANCEL != 'Y'
+      - EXPR_DATE >= '2026-01-01' OR EXPR_DATE IS NULL (expired stock filter)
+      - Ordered by BILLDATE DESC, TRANS2NO DESC
+      - Process until CURSTOCK.QTY is covered
+      - Fallback logic: If no P1 transactions exist for an item, use M1 transactions
+      - Expired stock exclusion: Skip transactions with EXPR_DATE before 2026-01-01
+    target_table: emr_product
+    fields:
+      external_id:
+        source: ITCODE, BATCH_CODE, TRANS2NO
+        transformation: uuid.uuid5(uuid.NAMESPACE_OID, f"product-{ITCODE}-{BATCH_CODE}-{TRANS2NO}")
+      
+      facility_id:
+        source: static
+        value: FACILITY_ID
+      
+      product_knowledge_id:
+        source: ITCODE
+        transformation: Lookup ProductKnowledge.external_id from product_knowledge_lookup
+      
+      charge_item_definition_id:
+        source: ITCODE
+        transformation: Lookup ChargeItemDefinition.external_id from charge_item_lookup
+      
+      status:
+        source: static
+        value: "active"
+      
+      product_type:
+        source: static
+        value: "medication"
+      
+      batch:
+        source: BATCH_CODE, EXPR_DATE
+        transformation: JSON object {"batch_code": BATCH_CODE, "expiration_date": EXPR_DATE if exists}
+      
+      expiration_date:
+        source: EXPR_DATE
+        transformation: Use EXPR_DATE directly (may be NULL)
+      
+      extensions:
+        source: static
+        value: {}
+
+  inventory_item:
+    source_table: SSMMHOS.PHTRANS2 + SSMMHOS.CURSTOCK
+    filter: Same as Product
+    target_table: emr_inventoryitem
+    fields:
+      external_id:
+        source: Product.external_id, FacilityLocation.external_id
+        transformation: uuid.uuid5(uuid.NAMESPACE_OID, f"inventory-item-{product_external_id}-{location_external_id}")
+      
+      location_id:
+        source: static
+        value: Main Pharmacy location external_id
+      
+      product_id:
+        source: Product.external_id
+        transformation: Lookup Product.external_id
+      
+      status:
+        source: static
+        value: "available"
+      
+      net_content:
+        source: PHTRANS2.QTY
+        transformation: Use PHTRANS2.QTY, but cap at remaining CURSTOCK.QTY
+
+processing_logic:
+  resource_category:
+    - Fetch all records from PHARMCATG_MAS
+    - Create ResourceCategory for each record
+    - Build category_lookup map (PHARMCATG -> external_id)
+
+  facility_location:
+    - Create "Ground Floor" location (parent)
+    - Create "Main Pharmacy" location (child of Ground Floor)
+
+  product_knowledge:
+    - Fetch ITEM records that have stock in CURSTOCK (STOCKCODE='P1', QTY > 0)
+    - Create ProductKnowledge for each ITCODE
+    - Build product_knowledge_lookup map (ITCODE -> external_id)
+
+  charge_item_definition:
+    - For each ITCODE with stock:
+      - Get most recent PHTRANS2 record (TRANSTYPE='PP', try STOCKCODE='P1' first, fallback to 'M1', not cancelled)
+      - Extract tax rates (CGST_PER, SGST_PER, IGST_PER)
+      - Split IGST if needed (IGST_PER/2 for CGST and SGST)
+      - Create ChargeItemDefinition with price_components
+      - Build charge_item_lookup map (ITCODE -> external_id)
+
+  product_and_inventory_item:
+    - For each ITCODE with stock:
+      - Get CURSTOCK.QTY
+      - Fetch PHTRANS2 records (try STOCKCODE='P1' first, fallback to 'M1' if P1 has no transactions)
+      - Order by BILLDATE DESC, TRANS2NO DESC
+      - Loop through transactions:
+        - Skip transactions with EXPR_DATE before 2026-01-01 (expired stock filter)
+        - Create Product for each unique (ITCODE, BATCH_CODE, TRANS2NO)
+        - Create InventoryItem with QTY from transaction
+        - Track inventory value: Add (QTY * RATE) to total_inventory_value
+        - Subtract from remaining_qty
+        - Stop when remaining_qty <= 0
+    - Create SupplyDelivery for each InventoryItem:
+      - Calculate supplied_item_pack_quantity = supplied_item_quantity / supplied_item_pack_size
+      - Set status='completed', condition='normal', delivery_type='product'
+      - Link to InventoryItem via supplied_inventory_item_id
+    - At end: Print total inventory value (QTY * RATE) as sanity check
+
+data_quality_notes:
+  - Only STOCKCODE='P1' stock is migrated from CURSTOCK
+  - Only items with CURSTOCK.QTY > 0 are migrated
+  - Only TRANSTYPE='PP' (Purchase) transactions are used
+  - Transactions must not be cancelled (ISCANCEL != 'Y' OR ISCANCEL IS NULL)
+  - Transaction source priority: P1 first, then M1 as fallback if P1 has no transactions
+  - Expired stock exclusion: Stock with EXPR_DATE before 2026-01-01 is excluded from migration
+  - Tax handling: IGST is split equally into CGST and SGST (IGST_PER/2 each)
+  - Products are created from most recent purchase transactions until CURSTOCK.QTY is covered
+  - If remaining_qty > 0 after processing all transactions, a warning is logged
+  - Inventory value sanity check: Total value calculated as sum of (QTY * RATE) for all InventoryItems
+
+transformations:
+  tax_handling:
+    description: "Always create CGST and SGST price components. If source has IGST only, split equally."
+    logic:
+      - If IGST_PER exists and (CGST_PER is NULL/0 and SGST_PER is NULL/0):
+        - CGST = IGST_PER / 2
+        - SGST = IGST_PER / 2
+      - Else:
+        - Use CGST_PER and SGST_PER from source
+      - Always include both CGST and SGST in price_components array
+
+  uuid_generation:
+    description: "Deterministic UUID generation using uuid5 with NAMESPACE_OID"
+    patterns:
+      - ResourceCategory: "resource-category-{PHARMCATG}"
+      - ProductKnowledge: "product-knowledge-{ITCODE}"
+      - ChargeItemDefinition: "charge-item-{ITCODE}"
+      - Product: "product-{ITCODE}-{BATCH_CODE}-{TRANS2NO}"
+      - InventoryItem: "inventory-item-{product_external_id}-{location_external_id}"
+      - FacilityLocation: "location-ground-floor", "location-main-pharmacy"

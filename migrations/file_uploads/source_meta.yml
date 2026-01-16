@@ -1,0 +1,122 @@
+# Source Metadata for File Uploads Migration
+# This describes the source table structure and relationships
+# Used as context, not as truth - must be validated against actual DB
+
+source:
+  schema: 
+    - SSMMEMR  # EMR schema (medical records)
+    - SSMMHOS  # Hospital schema (for OP_REG_MST join)
+  database_type: Oracle
+  
+  tables:
+    # Medical Records Table - Source for File Uploads
+    - name: MEDICAL_RECORDS
+      schema: SSMMEMR
+      description: Medical records table containing file upload information
+      primary_key: MEDRECSEQ
+      row_count: 237458
+      has_data: true
+      
+      relevant_columns:
+        - MEDRECSEQ: Medical record sequence (NUMBER, NOT NULL) - primary key, used as filename
+        - OP_NO: Patient number (NUMBER) - for joining with OP_REG_MST to get OP_REGNO
+        - IP_NO: Inpatient number (NUMBER) - for IP encounters (not used in this migration)
+        - FILENAME: File name (VARCHAR2(50)) - **Currently NULL in all rows, use MEDRECSEQ instead**
+        - OP_REG_DATE: OP registration date (DATE) - primary date for joining with OP_REG_MST
+        - SCAN_DATE: Scan date (DATE) - fallback date for OP_REG_MST join and YYYYMM extraction
+        - CHART_DATE: Chart date (DATE) - alternative date source
+        - MEDREC_CATSEQ: Medical record category sequence (NUMBER) - may indicate file category
+        - PAGE_NO: Page number (NUMBER) - page within document
+        - TOT_PAGES: Total pages (NUMBER) - total pages in document
+        - SCAN_USER: User who scanned (NUMBER) - may map to created_by
+        - IS_APPROVE: Approval flag (CHAR(1)) - 'Y' if approved
+        - APPROVE_DATE: Approval date (DATE)
+        - APPROVE_USER: User who approved (NUMBER)
+        - REMARKS: Remarks (VARCHAR2(200))
+        - APPROVE_REMARKS: Approval remarks (VARCHAR2(100))
+        - CHART_DOCTOR1: Chart doctor 1 (NUMBER)
+        - CHART_DOCTOR2: Chart doctor 2 (NUMBER)
+        - CHART_DOCTOR3: Chart doctor 3 (NUMBER)
+        - COMPANYCODE: Company code (VARCHAR2(2), NOT NULL)
+        - BRANCHCODE: Branch code (NUMBER, NOT NULL)
+        - YEARCODE: Year code (VARCHAR2(4), NOT NULL)
+        
+      ignored_columns:
+        - OLD_OPNO: Old OP number - for historical reference only
+        - OLD_IP: Old IP number - for historical reference only
+        - MERGE_FROM_OPNO: Merge source OP number - administrative
+        - MERGE_SEQ: Merge sequence - administrative
+        - MERGE_OLD_IPNO: Merge old IP number - administrative
+        
+    # OP Registration Master - For Encounter Mapping
+    - name: OP_REG_MST
+      schema: SSMMHOS
+      description: Outpatient registration/visit records - used to map OP_NO to OP_REGNO
+      primary_key: OP_REGNO
+      row_count: 771768
+      has_data: true
+      
+      relevant_columns:
+        - OP_REGNO: Registration number (NUMBER, NOT NULL) - primary key, maps to encounter
+        - OP_NO: Patient number (NUMBER, NOT NULL) - join key with MEDICAL_RECORDS
+        - RE_REGDATE: Registration date (DATE, NOT NULL) - date match key
+        
+      notes:
+        - Used to join with MEDICAL_RECORDS to get OP_REGNO
+        - Join condition: MEDICAL_RECORDS.OP_NO = OP_REG_MST.OP_NO AND (MEDICAL_RECORDS.OP_REG_DATE = OP_REG_MST.RE_REGDATE OR MEDICAL_RECORDS.SCAN_DATE = OP_REG_MST.RE_REGDATE)
+        - OP_REGNO maps to encounter via emr_encounter.meta->>'source_op_regno'
+        
+  relationships:
+    # Medical Records to Encounter Relationship
+    - MEDICAL_RECORDS.OP_NO -> OP_REG_MST.OP_NO (many-to-many via date matching)
+      description: Join MEDICAL_RECORDS with OP_REG_MST to get OP_REGNO
+      join: |
+        MEDICAL_RECORDS.OP_NO = OP_REG_MST.OP_NO
+        AND (MEDICAL_RECORDS.OP_REG_DATE = OP_REG_MST.RE_REGDATE 
+             OR MEDICAL_RECORDS.SCAN_DATE = OP_REG_MST.RE_REGDATE)
+      notes: |
+        - MEDICAL_RECORDS does NOT have OP_REGNO directly
+        - Must join with OP_REG_MST on OP_NO and date
+        - Prefer OP_REG_DATE match, fallback to SCAN_DATE match
+        - Multiple OP_REG_MST records may match (same patient, same date)
+        - Take first match or handle multiple matches appropriately
+        
+    - OP_REG_MST.OP_REGNO -> emr_encounter (via meta field)
+      description: Map OP_REGNO to encounter external_id
+      join_logic: |
+        Query emr_encounter WHERE meta->>'source_op_regno' = OP_REGNO
+        Use encounter.external_id as associating_id
+      notes: |
+        - OP_REGNO stored in encounter.meta['source_op_regno']
+        - Use encounter.external_id (UUID) as FileUpload.associating_id
+        
+  constraints:
+    - MEDRECSEQ is unique in MEDICAL_RECORDS
+    - OP_REGNO is unique in OP_REG_MST
+    - Multiple MEDICAL_RECORDS may map to same OP_REGNO (same patient, same date)
+    
+  domain_semantics:
+    - MEDICAL_RECORDS: Each row represents a scanned medical record/file
+    - FILENAME is NULL - use MEDRECSEQ as filename identifier
+    - Files are associated with encounters via OP_REGNO
+    - URL format: {BASE_URL}/{YYYYMM}/{MEDRECSEQ}
+    - YYYYMM extracted from SCAN_DATE or OP_REG_DATE
+    
+  identifier_mapping:
+    - MEDRECSEQ: Used as filename (since FILENAME is NULL)
+      join_usage: Primary identifier for file records
+      
+    - OP_NO: Patient number
+      join_usage: Join key to OP_REG_MST to get OP_REGNO
+      
+    - OP_REGNO: Encounter identifier (from OP_REG_MST)
+      join_usage: Maps to encounter via emr_encounter.meta->>'source_op_regno'
+      
+  data_quality_notes:
+    - FILENAME column is NULL for all 237,458 rows
+    - Use MEDRECSEQ as filename in URL construction
+    - Some records may not have matching OP_REGNO (OP_NO may be NULL or no date match)
+    - Handle cases where multiple OP_REG_MST records match (same patient, same date)
+
+
+
